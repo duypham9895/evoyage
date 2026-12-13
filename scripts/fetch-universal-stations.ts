@@ -10,25 +10,46 @@ import { createPrismaClient } from '../src/lib/prisma';
 const prisma = createPrismaClient();
 
 async function main() {
-  const apiKey = process.env.OPEN_CHARGE_MAP_API_KEY ?? '';
+  const apiKey = process.env.OPEN_CHARGE_MAP_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error(
+      'Open Charge Map requires OPEN_CHARGE_MAP_API_KEY. Set it in GitHub Actions secrets or the local environment.',
+    );
+  }
   console.log('Fetching Vietnam charging stations from Open Charge Map...');
 
   const url = new URL('https://api.openchargemap.io/v3/poi/');
   url.searchParams.set('output', 'json');
   url.searchParams.set('countrycode', 'VN');
   url.searchParams.set('maxresults', '5000');
-  url.searchParams.set('compact', 'true');
+  // Compact mode omits the operator and connector names used by the seed.
+  url.searchParams.set('compact', 'false');
   url.searchParams.set('verbose', 'false');
-  if (apiKey) {
-    url.searchParams.set('key', apiKey);
-  }
 
-  const response = await fetch(url.toString());
+  const response = await fetch(url, {
+    headers: {
+      'X-API-Key': apiKey,
+      'User-Agent': 'eVoyage/1.0 (https://evoyage.duypham.me)',
+    },
+    redirect: 'error',
+    signal: AbortSignal.timeout(30_000),
+  }).catch(() => {
+    // Header validation errors can contain the supplied credential.
+    throw new Error('Open Charge Map request failed before receiving a response.');
+  });
+  if (response.status === 401 || response.status === 403) {
+    throw new Error(
+      `Open Charge Map returned HTTP ${response.status}. Check OPEN_CHARGE_MAP_API_KEY and application access.`,
+    );
+  }
   if (!response.ok) {
-    throw new Error(`OCM API error: ${response.status} ${response.statusText}`);
+    throw new Error(`Open Charge Map returned HTTP ${response.status}.`);
   }
 
-  const data = await response.json();
+  const data = await response.json().catch(() => {
+    throw new Error('Open Charge Map returned invalid JSON.');
+  });
+  if (!Array.isArray(data)) throw new Error('Open Charge Map returned an invalid station list.');
   console.log(`Received ${data.length} stations from OCM API`);
 
   // Save raw data
@@ -133,5 +154,8 @@ async function main() {
 }
 
 main()
-  .catch(console.error)
+  .catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : 'Open Charge Map seed failed.');
+    process.exitCode = 1;
+  })
   .finally(() => prisma.$disconnect());
