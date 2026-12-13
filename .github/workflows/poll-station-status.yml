@@ -32,7 +32,8 @@ permissions:
 
 jobs:
   poll:
-    runs-on: ubuntu-latest
+    # Use the same Playwright-supported image as the daily crawl.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -61,7 +62,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+          key: playwright-chromium-ubuntu-24.04-${{ runner.arch }}-${{ steps.pw-version.outputs.version }}
 
       - name: Install Playwright Chromium
         if: steps.pw-cache.outputs.cache-hit != 'true'

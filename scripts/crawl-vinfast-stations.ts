@@ -5,7 +5,7 @@
  * Cloudflare JS challenges), then reads the CDN locator file set through the
  * same browser context, which carries the Cloudflare clearance cookie.
  *
- * Designed to run on GitHub Actions (ubuntu-latest, free tier).
+ * Runs on the Ubuntu image pinned in crawl-stations.yml.
  *
  * Run: npx tsx scripts/crawl-vinfast-stations.ts
  */
