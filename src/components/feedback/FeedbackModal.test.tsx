@@ -9,6 +9,108 @@ vi.mock('@/lib/locale', () => ({
   useLocale: () => ({ t: (key: string) => key }),
 }));
 
+describe('FeedbackModal — category-specific submission fields', () => {
+  const select = (category: string) => fireEvent.click(screen.getByText(`feedback_cat_${category}`));
+  const back = () => fireEvent.click(screen.getByRole('button', { name: 'feedback_back' }));
+  const fill = (label: string | RegExp, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  async function submit() {
+    const post = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}'));
+    vi.stubGlobal('fetch', post);
+    fill(/feedback_field_description/, 'Feedback for the current category');
+    fireEvent.click(screen.getByRole('button', { name: 'feedback_submit' }));
+    await screen.findByText('feedback_success_title');
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][0]).toBe('/api/feedback');
+    return JSON.parse(String(post.mock.calls[0][1]?.body)) as Record<string, unknown>;
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    render(<FeedbackModal isOpen onClose={() => {}} />);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('omits hidden support contacts when switching to general feedback (#232)', async () => {
+    select('contact_support');
+    fill('feedback_field_name', 'Test User');
+    fill('feedback_field_phone', '0000000000');
+    back();
+    select('general_feedback');
+    expect(screen.queryByLabelText('feedback_field_phone')).not.toBeInTheDocument();
+
+    const body = await submit();
+    expect(body.category).toBe('GENERAL_FEEDBACK');
+    expect(body).not.toHaveProperty('name');
+    expect(body).not.toHaveProperty('phone');
+  });
+
+  it('retains the support draft and sends trimmed contacts when returning to support', async () => {
+    select('contact_support');
+    fill(/feedback_field_email/, 'qa@example.com');
+    fill('feedback_field_name', ' Test User ');
+    fill('feedback_field_phone', ' 0000000000 ');
+    back();
+    select('general_feedback');
+    back();
+    select('contact_support');
+
+    expect(await submit()).toMatchObject({
+      category: 'CONTACT_SUPPORT', email: 'qa@example.com', name: 'Test User', phone: '0000000000',
+    });
+  });
+
+  it('does not carry contacts into a different category after a failed support request', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Offline')));
+    select('contact_support');
+    fill(/feedback_field_email/, 'qa@example.com');
+    fill('feedback_field_phone', '0000000000');
+    fill(/feedback_field_description/, 'Support request while offline');
+    fireEvent.click(screen.getByRole('button', { name: 'feedback_submit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'feedback_retry' }));
+    back();
+    select('report_issue');
+
+    const body = await submit();
+    expect(body).toMatchObject({ category: 'REPORT_ISSUE', email: 'qa@example.com' });
+    expect(body).not.toHaveProperty('phone');
+  });
+
+  it.each([
+    ['request_feature', { useCase: 'Plan a weekend trip' }],
+    ['report_issue', { stepsToReproduce: 'Steps for a different report' }],
+    ['station_data_error', { stationName: 'Test station', correctInfo: 'Updated station address' }],
+    ['missing_station', { stationName: 'Test station' }],
+    ['route_feedback', { rating: 4 }],
+  ] as const)('only sends the applicable details for %s after switching categories', async (category, expected) => {
+    select('report_issue');
+    fill('feedback_field_steps', 'Steps for a different report');
+    back();
+    select('station_data_error');
+    fill('feedback_field_station', 'Test station');
+    fill('feedback_field_correct_info', 'Updated station address');
+    back();
+    select('route_feedback');
+    fireEvent.click(screen.getAllByRole('radio')[3]);
+    back();
+    select('request_feature');
+    fill('feedback_field_use_case', 'Plan a weekend trip');
+    back();
+    select(category);
+
+    const body = await submit();
+    expect(body).toMatchObject({ category: category.toUpperCase(), ...expected });
+    for (const field of ['stepsToReproduce', 'stationName', 'correctInfo', 'rating', 'useCase']) {
+      if (!(field in expected)) expect(body).not.toHaveProperty(field);
+    }
+  });
+});
+
 describe('FeedbackModal — characterization (react-hooks compiler refactor)', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -84,6 +186,7 @@ describe('FeedbackModal — characterization (react-hooks compiler refactor)', (
     const [, init] = fetchMock.mock.calls[0];
     const body = JSON.parse(init.body as string) as { formOpenedAt: unknown };
 
+    expect(body).toMatchObject({ category: 'STATION_DATA_ERROR', stationId: 's1', stationName: 'Station One' });
     expect(typeof body.formOpenedAt).toBe('number');
     expect(body.formOpenedAt as number).toBeGreaterThan(0);
     expect(body.formOpenedAt as number).toBeLessThanOrEqual(beforeSubmit + 1);
