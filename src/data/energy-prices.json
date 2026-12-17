@@ -1,32 +1,32 @@
 {
-  "lastSyncedAt": "2026-12-16T14:00:04.263Z",
+  "lastSyncedAt": "2026-12-17T09:20:49.784Z",
   "petrolimex": {
     "source": "https://www.petrolimex.com.vn/index.html",
-    "effectiveAt": "2026-12-10T08:00:00.000Z",
+    "effectiveAt": "2026-12-17T07:52:21.056Z",
     "products": {
       "e10ron95iii": {
         "label": "Xăng E10 RON 95-III",
-        "vndPerLiter": 18730
+        "vndPerLiter": 18040
       },
       "e5ron92": {
         "label": "Xăng E5 RON 92-II",
-        "vndPerLiter": 17920
+        "vndPerLiter": 17340
       },
       "do0001s": {
         "label": "DO 0,001S-V",
-        "vndPerLiter": 25900
+        "vndPerLiter": 24280
       },
       "do005s": {
         "label": "DO 0,05S-II",
-        "vndPerLiter": 23800
+        "vndPerLiter": 22180
       },
       "kerosene": {
         "label": "Dầu hỏa 2-K",
-        "vndPerLiter": 23440
+        "vndPerLiter": 21690
       },
       "ron95iii": {
         "label": "Xăng E10 RON 95-III",
-        "vndPerLiter": 18730
+        "vndPerLiter": 18040
       }
     }
   },
