@@ -19,6 +19,9 @@ import { isHoliday } from '@/lib/trip/vietnam-holidays';
 export const POPULARITY_SAMPLE_THRESHOLD = 20;
 export const POPULARITY_BUSY_THRESHOLD = 0.6;
 const HOLIDAY_BOOST = 0.15;
+// updatedAt is the most recent source observation, not the cron execution time.
+// Retained historical cells are not current evidence outside the 60-day window.
+const POPULARITY_WINDOW_MS = 60 * 24 * 60 * 60 * 1000;
 
 export interface QueryStationPopularityArgs {
   readonly prisma: PrismaClient;
@@ -81,7 +84,8 @@ export async function queryStationPopularity(
     },
   });
 
-  if (!row || row.sampleCount < POPULARITY_SAMPLE_THRESHOLD) {
+  if (!row || row.sampleCount < POPULARITY_SAMPLE_THRESHOLD
+    || row.updatedAt.getTime() <= Date.now() - POPULARITY_WINDOW_MS) {
     return { kind: 'insufficient-data' };
   }
 

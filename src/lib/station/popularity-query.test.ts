@@ -178,8 +178,8 @@ describe('queryStationPopularity', () => {
     });
   });
 
-  // BUG(p2-cron-silent-noops-and-observability): a heatmap row last refreshed a year ago still yields a ready verdict because the reader never checks updatedAt. Fixer: change it.fails -> it once fixed. See docs/bugs/2026-11-01-p2-cron-silent-noops-and-observability.md
-  it.fails('treats a heatmap row not refreshed for a year as insufficient-data', async () => {
+  // A retained cell outside its evidence window cannot be used for prediction.
+  it('treats a heatmap row not refreshed for a year as insufficient-data', async () => {
     const prisma = makePrismaMock();
     const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
     prisma.stationPopularity.findUnique.mockResolvedValue({

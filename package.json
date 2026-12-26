@@ -41,7 +41,7 @@
     "leaflet": "^1.9.4",
     "mapbox-gl": "^3.34.1",
     "nanoid": "^5.1.16",
-    "next": "16.4.3",
+    "next": "16.5.3",
     "openai": "^7.45.1",
     "playwright-core": "^1.58.2",
     "posthog-js": "^1.442.1",
@@ -66,6 +66,7 @@
     }
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.4.3",
     "@tailwindcss/postcss": "^4",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",

@@ -16,7 +16,6 @@ const scheduledWorkflows = readdirSync(workflowsDir)
 
 describe('aggregate workflows fail on an unhealthy body', () => {
   it.each([
-    ['aggregate-popularity.yml', 'popularityRowsUpserted'],
     ['aggregate-reliability.yml', 'stationsUpserted'],
   ])('%s requires ok == true and %s > 0 via jq -e', (file, countField) => {
     const content = read(file);
@@ -26,12 +25,34 @@ describe('aggregate workflows fail on an unhealthy body', () => {
   });
 });
 
+describe('direct popularity and retention runners', () => {
+  it('runs the production popularity script directly and does not require a material write', () => {
+    const content = read('aggregate-popularity.yml');
+    expect(content).toContain('npx tsx scripts/aggregate-station-popularity.ts');
+    expect(content).not.toContain('curl');
+    expect(content).toContain("if: github.ref == 'refs/heads/main'");
+    const script = readFileSync(resolve(workflowsDir, '../../scripts/aggregate-station-popularity.ts'), 'utf8');
+    expect(script).toContain('!result.ok || result.cellsComputed <= 0');
+    expect(script).not.toContain('popularityRowsUpserted > 0');
+  });
+  it('uses the same non-cancelling concurrency group for bounded retention and popularity', () => {
+    const aggregation = read('aggregate-popularity.yml');
+    const maintenance = read('prune-stale-data.yml');
+    for (const content of [aggregation, maintenance]) {
+      expect(content).toContain('group: station-popularity-maintenance');
+      expect(content).toContain('cancel-in-progress: false');
+    }
+    expect(maintenance).toContain('npx tsx scripts/prune-stale-data.ts');
+  });
+});
+
 describe('scheduled workflows alert on failure', () => {
   it('finds the scheduled workflows', () => {
     expect(scheduledWorkflows).toEqual(
       expect.arrayContaining([
         'aggregate-popularity.yml',
         'aggregate-reliability.yml',
+        'prune-stale-data.yml',
         'poll-station-status.yml',
       ]),
     );
