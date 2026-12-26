@@ -61,6 +61,12 @@ jobs:
         if: github.actor == 'dependabot[bot]'
         run: echo "Skipping production DB drift check because Dependabot pull_request runs cannot access Actions secrets."
 
+      - name: Check backend-only database permissions
+        if: github.actor != 'dependabot[bot]'
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: npx prisma db execute --file prisma/security/check.sql
+
       # Lint and type check gate merges. They ran report-only (continue-on-error)
       # while a backlog existed; both reached zero errors on 2026-11-03 and were
       # promoted. eslint exits non-zero only on errors, so warnings still show in
@@ -100,11 +106,20 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium webkit firefox
 
+      # E2E covers Mapbox-specific behavior. The fixture key enables the
+      # renderer; mockAPIs intercepts its style and telemetry requests so no
+      # credentials or live Mapbox requests are needed. Exercise the production
+      # bundle (not the dev overlay or dev-only React eval debugging).
+      - name: Build app for E2E
+        run: npm run build
+        env:
+          NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: pk.evoyage-e2e-fixture
+
       - name: Run E2E tests
         timeout-minutes: 15
         run: npx playwright test --workers=2
         env:
-          NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: ${{ secrets.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN || 'pk.dummy_token_for_ci_build' }}
+          NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: pk.evoyage-e2e-fixture
 
       - name: Upload E2E test artifacts
         if: failure()

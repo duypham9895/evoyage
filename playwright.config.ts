@@ -1,6 +1,6 @@
 import { defineConfig } from 'playwright/test';
 
-const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3001';
+const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? (process.env.CI ? 'http://127.0.0.1:3001' : 'http://localhost:3001');
 
 export default defineConfig({
   testDir: './e2e',
@@ -13,9 +13,10 @@ export default defineConfig({
     video: 'retain-on-failure',
   },
   webServer: {
-    command: 'npm run dev -- -p 3001',
+    // CI builds the production bundle before running these tests.
+    command: process.env.CI ? 'npm run start -- -H 127.0.0.1 -p 3001' : 'npm run dev -- -p 3001',
     url: baseURL,
-    reuseExistingServer: true,
+    reuseExistingServer: !process.env.CI,
     timeout: 60_000,
   },
   projects: [
@@ -39,6 +40,12 @@ export default defineConfig({
       use: {
         browserName: 'firefox',
         viewport: { width: 1440, height: 900 },
+        // CI's virtual graphics driver is blocklisted for WebGL2 by Firefox.
+        // Exercise the real Mapbox renderer, not a skipped or mocked canvas.
+        // Only the isolated CI browser overrides the graphics blocklist.
+        ...(process.env.CI ? {
+          launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true } },
+        } : {}),
       },
     },
     // Mobile browsers (reference design viewport 393x852)

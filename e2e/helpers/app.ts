@@ -16,6 +16,37 @@ const ONE_PX_PNG = Buffer.from(
  * Uses page.route() to intercept fetch requests at the browser level.
  */
 export async function mockAPIs(page: Page): Promise<void> {
+  // The Mapbox renderer still runs (including trip overlays and route-mode
+  // validation), but the basemap is a minimal local style with no remote
+  // sources. Never forward fixture keys or test traffic to the vendor.
+  await page.route(
+    (url) => url.hostname === 'mapbox.com' || url.hostname.endsWith('.mapbox.com'),
+    async (route) => {
+      const url = new URL(route.request().url());
+      const headers = { 'access-control-allow-origin': '*' };
+      if (url.hostname === 'api.mapbox.com' && url.pathname === '/styles/v1/mapbox/dark-v11') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers,
+          body: JSON.stringify({
+            version: 8,
+            name: 'eVoyage E2E fixture',
+            sources: {},
+            layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#111111' } }],
+          }),
+        });
+      }
+      // Telemetry has no bearing on UI behavior. No external transmission.
+      if (url.hostname === 'events.mapbox.com' || url.pathname.startsWith('/map-sessions/')) {
+        return route.fulfill({ status: 200, contentType: 'application/json', headers, body: '{}' });
+      }
+      // The fixture style requires no tiles, sprites, fonts or other assets.
+      // An unexpected request is denied rather than reaching the real service.
+      return route.fulfill({ status: 404, headers, body: 'Unexpected Mapbox fixture request' });
+    },
+  );
+
   // Nominatim geocoding (external API called from client)
   // Return query-aware results: Da Lat searches get Da Lat, everything else gets HCM
   // Leaflet fallback basemap tiles: serve a 1x1 PNG so E2E never hits the
