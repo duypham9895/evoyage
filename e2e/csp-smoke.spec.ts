@@ -12,6 +12,7 @@
  * in-browser console-error check. This test makes that check part of CI.
  */
 import { expect, test, type Page, type ConsoleMessage } from 'playwright/test';
+import { mockAPIs, waitForAppReady } from './helpers/app';
 
 interface ConsoleFinding {
   readonly route: string;
@@ -51,6 +52,7 @@ test.describe('CSP smoke — pages render without violations', () => {
   test('/plan with OSM map mode', async ({ page }) => {
     const findings: ConsoleFinding[] = [];
     collectConsoleErrors(page, '/plan?map=osm', findings);
+    await mockAPIs(page);
     await page.goto('/plan?map=osm');
     // Give client components + Leaflet a beat to mount + load their chunks.
     await page.waitForLoadState('domcontentloaded');
@@ -58,13 +60,37 @@ test.describe('CSP smoke — pages render without violations', () => {
     expect(findings, `CSP violations on /plan (OSM): ${JSON.stringify(findings, null, 2)}`).toEqual([]);
   });
 
-  test('/plan with Mapbox map mode', async ({ page }) => {
+  test('/plan with requested Mapbox map mode', async ({ page }) => {
     const findings: ConsoleFinding[] = [];
     collectConsoleErrors(page, '/plan?map=mapbox', findings);
+    const mapboxRequests: string[] = [];
+    // A tokenless build must actually render the OSM fallback instead of
+    // just avoiding a thrown exception in an uninitialized map.
+    const tokenless = !process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN?.trim().startsWith('pk.');
+    await mockAPIs(page);
+    if (tokenless) {
+      await page.route('https://*.mapbox.com/**', (route) => {
+        mapboxRequests.push(new URL(route.request().url()).hostname);
+        return route.abort();
+      });
+    }
+    const styleResponse = tokenless ? undefined : page.waitForResponse((response) => (
+      response.url().includes('api.mapbox.com/styles/v1/mapbox/dark-v11') && response.status() === 200
+    ));
     await page.goto('/plan?map=mapbox');
-    await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(2000);
-    expect(findings, `CSP violations on /plan (Mapbox): ${JSON.stringify(findings, null, 2)}`).toEqual([]);
+    await waitForAppReady(page);
+    if (tokenless) {
+      await expect(page.locator('.leaflet-container')).toBeVisible();
+      await expect(page.locator('.mapboxgl-map')).toHaveCount(0);
+      expect(mapboxRequests, 'Tokenless map must not call Mapbox').toEqual([]);
+    } else {
+      // Prove the intended Mapbox path is actually initialized by the fixture,
+      // rather than silently falling back to Leaflet or accepting a 403.
+      const response = await styleResponse;
+      expect((await response?.json())?.name).toBe('eVoyage E2E fixture');
+      await expect(page.locator('.mapboxgl-canvas')).toBeVisible();
+    }
+    expect(findings, `CSP violations on /plan (requested Mapbox): ${JSON.stringify(findings, null, 2)}`).toEqual([]);
   });
 });
 
@@ -94,6 +120,7 @@ test.describe('CSP smoke — required security headers', () => {
     // Minimal valid WASM module (header + version, no sections). Instantiating
     // it in-page is independent of the Mapbox token or any real .wasm asset —
     // it only proves the CSP lets the browser compile WASM at all.
+    await mockAPIs(page);
     await page.goto('/plan');
     const result = await page.evaluate(async () => {
       try {
