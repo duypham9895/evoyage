@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   pruneStaleCaches,
+  PRUNE_BATCH_SIZE,
   type PruneStaleCachesDeps,
 } from './prune-stale-caches';
 
@@ -9,7 +10,7 @@ interface MockPrisma {
 }
 
 function makePrismaMock(): MockPrisma {
-  return { $executeRaw: vi.fn() };
+  return { $executeRaw: vi.fn().mockResolvedValue(0) };
 }
 
 function makeDeps(prisma: MockPrisma): PruneStaleCachesDeps {
@@ -42,7 +43,7 @@ describe('pruneStaleCaches', () => {
     expect(result.reliabilityPruned).toBe(8);
     expect(result.popularityPruned).toBe(96);
     expect(result.errors).toEqual([]);
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(6);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(7);
   });
 
   it('uses a 30-day window in both cache DELETE statements', async () => {
@@ -205,7 +206,7 @@ describe('pruneStaleCaches', () => {
 
     const sql = sqlAt(prisma, 5);
     expect(sql).toContain('MAX("updatedAt")');
-    expect(sql).toContain("INTERVAL '90 days'");
+    expect(sql).toContain("INTERVAL '150 days'");
     expect(sql).not.toContain('NOW()');
   });
 
@@ -245,4 +246,34 @@ describe('pruneStaleCaches', () => {
     expect(result.popularityPruned).toBe(0);
     expect(result.errors[0]).toContain('StationPopularity prune failed');
   });
+  it('prunes raw observations only beyond the existing 90-day UTC retention', async () => {
+    const prisma = makePrismaMock();
+    await pruneStaleCaches(makeDeps(prisma));
+    expect(sqlAt(prisma, 6)).toContain('StationStatusObservation');
+    expect(sqlAt(prisma, 6)).toContain("INTERVAL '90 days'");
+  });
+
+  it('repeats full batches, records partial progress, and continues after a batch error', async () => {
+    const prisma = makePrismaMock();
+    prisma.$executeRaw
+      .mockResolvedValueOnce(PRUNE_BATCH_SIZE)
+      .mockRejectedValueOnce(new Error('lock timeout'))
+      .mockResolvedValueOnce(4);
+    const result = await pruneStaleCaches(makeDeps(prisma));
+    expect(result.ok).toBe(false);
+    expect(result.routeCachePruned).toBe(PRUNE_BATCH_SIZE);
+    expect(result.vinfastDetailPruned).toBe(4);
+    expect(result.errors[0]).toContain('RouteCache prune failed');
+    expect(sqlAt(prisma, 0)).toContain('LIMIT');
+  });
+
+  it('bounds a retention backlog instead of looping forever', async () => {
+    const prisma = makePrismaMock();
+    for (let i = 0; i < 10; i++) prisma.$executeRaw.mockResolvedValueOnce(PRUNE_BATCH_SIZE);
+    const result = await pruneStaleCaches(makeDeps(prisma));
+    expect(result.ok).toBe(false);
+    expect(result.routeCachePruned).toBe(PRUNE_BATCH_SIZE * 10);
+    expect(result.errors[0]).toContain('batch limit');
+  });
+
 });

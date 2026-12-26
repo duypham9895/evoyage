@@ -1,102 +1,77 @@
 import { describe, it, expect, vi } from 'vitest';
-import {
-  aggregatePopularity,
-  type AggregatePopularityDeps,
-} from './aggregate-popularity';
+import { aggregatePopularity } from './aggregate-popularity';
+import { PGlite } from '@electric-sql/pglite';
+import type { PrismaClient } from '@prisma/client';
 
-interface MockPrisma {
-  $executeRaw: ReturnType<typeof vi.fn>;
-}
-
-function makePrismaMock(): MockPrisma {
+// Execute the actual production query against an isolated PostgreSQL engine.
+// No credentials, network or production tables are involved.
+function localPrisma(db: PGlite): PrismaClient {
   return {
-    $executeRaw: vi.fn(),
-  };
-}
-
-function makeDeps(prisma: MockPrisma): AggregatePopularityDeps {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { prisma: prisma as any };
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.reduce((sql, part, i) => sql + (i ? '$' + i : '') + part, '');
+      return (await db.query(query, values)).rows;
+    },
+  } as unknown as PrismaClient;
 }
 
 describe('aggregatePopularity', () => {
-  it('returns ok with row counts on successful execution', async () => {
-    const prisma = makePrismaMock();
-    // 1st call: aggregation upsert affects 5040 rows (30 stations × 168 cells)
-    // 2nd call: prune deletes 200 stale observations
-    prisma.$executeRaw.mockResolvedValueOnce(5040).mockResolvedValueOnce(200);
-
-    const result = await aggregatePopularity(makeDeps(prisma));
-
-    expect(result.ok).toBe(true);
-    expect(result.popularityRowsUpserted).toBe(5040);
-    expect(result.observationsPruned).toBe(200);
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
-  });
-
-  it('returns ok=false when aggregation SQL throws', async () => {
-    const prisma = makePrismaMock();
-    prisma.$executeRaw.mockRejectedValueOnce(new Error('relation does not exist'));
-
-    const result = await aggregatePopularity(makeDeps(prisma));
-
+  it('reports a failed query without pretending to have computed cells', async () => {
+    const prisma = {
+      $queryRaw: vi.fn().mockRejectedValue(new Error('relation does not exist')),
+    } as unknown as PrismaClient;
+    const result = await aggregatePopularity({ prisma });
     expect(result.ok).toBe(false);
+    expect(result.cellsComputed).toBe(0);
+    expect(result.popularityRowsUpserted).toBe(0);
     expect(result.errors[0]).toContain('aggregation');
-    expect(result.popularityRowsUpserted).toBe(0);
   });
 
-  it('still records aggregation success when prune fails', async () => {
-    const prisma = makePrismaMock();
-    prisma.$executeRaw
-      .mockResolvedValueOnce(100) // aggregation succeeds
-      .mockRejectedValueOnce(new Error('lock timeout')); // prune fails
-
-    const result = await aggregatePopularity(makeDeps(prisma));
-
-    // Aggregation succeeded — that's the critical operation
-    expect(result.ok).toBe(true);
-    expect(result.popularityRowsUpserted).toBe(100);
-    expect(result.observationsPruned).toBe(0);
-    expect(result.errors[0]).toContain('prune');
-  });
-
-  it('uses Asia/Ho_Chi_Minh timezone in the SQL', async () => {
-    const prisma = makePrismaMock();
-    prisma.$executeRaw.mockResolvedValue(0);
-
-    await aggregatePopularity(makeDeps(prisma));
-
-    // Verify the first call (aggregation) includes the VN timezone
-    const firstCallArgs = prisma.$executeRaw.mock.calls[0]!;
-    const sqlTemplate = firstCallArgs[0] as TemplateStringsArray;
-    const fullSql = sqlTemplate.join('?');
-    expect(fullSql).toContain('Asia/Ho_Chi_Minh');
-  });
-
-  it('prunes observations older than 90 days', async () => {
-    const prisma = makePrismaMock();
-    prisma.$executeRaw.mockResolvedValue(0);
-
-    await aggregatePopularity(makeDeps(prisma));
-
-    const pruneCallArgs = prisma.$executeRaw.mock.calls[1]!;
-    const sqlTemplate = pruneCallArgs[0] as TemplateStringsArray;
-    const fullSql = sqlTemplate.join('?');
-    expect(fullSql).toContain("INTERVAL '90 days'");
-    expect(fullSql).toContain('DELETE');
-  });
-
-  // BUG(p2-cron-silent-noops-and-observability): an empty 60-day observation window upserts 0 heatmap rows yet returns ok:true, so the workflow gate stays green. Fixer: change it.fails -> it once fixed. See docs/bugs/2026-11-01-p2-cron-silent-noops-and-observability.md
-  it.fails('reports an unhealthy run when the 60-day window upserts zero heatmap rows', async () => {
-    const prisma = makePrismaMock();
-    // 1st call: aggregation upserts nothing (no observations in window)
-    // 2nd call: observation prune deletes nothing
-    prisma.$executeRaw.mockResolvedValueOnce(0).mockResolvedValueOnce(0);
-
-    const result = await aggregatePopularity(makeDeps(prisma));
-
-    expect(result.popularityRowsUpserted).toBe(0);
-    expect(result.ok).toBe(false);
-    expect(result.errors.length).toBeGreaterThan(0);
-  });
+  it('rebuilds the Vietnam hour, avoids rewriting unchanged cells, handles empty input, and reconciles only on request', async () => {
+    const db = new PGlite();
+    await db.waitReady;
+    try {
+      await db.exec(`
+        CREATE TABLE "StationStatusObservation" ("stationId" text, status text, "observedAt" timestamp NOT NULL);
+        CREATE TABLE "StationPopularity" ("stationId" text, "dayOfWeek" int, hour int,
+          "busyProbability" numeric(3,2), "sampleCount" int, "updatedAt" timestamp,
+          PRIMARY KEY ("stationId", "dayOfWeek", hour));
+      `);
+      const prisma = localPrisma(db);
+      const now = new Date('2026-12-26T02:00:00Z');
+      expect(await aggregatePopularity({ prisma, now })).toMatchObject({
+        ok: false, cellsComputed: 0, popularityRowsUpserted: 0,
+      });
+      // 17:00 UTC Friday = Saturday midnight in Vietnam.
+      await db.exec(`
+        INSERT INTO "StationStatusObservation" VALUES
+        ('station-a', 'ACTIVE', '2026-12-25 17:00:00'),
+        ('station-a', 'BUSY', '2026-12-25 17:30:00'),
+        ('expired', 'BUSY', '2026-09-01 17:00:00');
+        INSERT INTO "StationPopularity" VALUES ('legacy',5,10,0.5,1,'2026-12-25 23:00:00');
+      `);
+      const first = await aggregatePopularity({ prisma, now });
+      expect(first).toMatchObject({ ok: true, cellsComputed: 1, popularityRowsUpserted: 1, obsoleteCellsRemoved: 0 });
+      const row = (await db.query<{ dayOfWeek: number; hour: number; busyProbability: string; sampleCount: number }>(
+        'SELECT "dayOfWeek", hour, "busyProbability", "sampleCount" FROM "StationPopularity" WHERE "stationId" = $1', ['station-a'],
+      )).rows[0]!;
+      expect(row).toEqual({ dayOfWeek: 6, hour: 0, busyProbability: '0.50', sampleCount: 2 });
+      const second = await aggregatePopularity({ prisma, now });
+      expect(second).toMatchObject({ ok: true, cellsComputed: 1, popularityRowsUpserted: 0 });
+      await db.exec(`INSERT INTO "StationStatusObservation" VALUES ('station-a','BUSY','2026-12-25 17:45:00')`);
+      expect(await aggregatePopularity({ prisma, now, reconcileLegacy: true })).toMatchObject({
+        ok: true, cellsComputed: 1, popularityRowsUpserted: 1, obsoleteCellsRemoved: 1,
+      });
+      expect((await db.query('SELECT * FROM "StationPopularity"')).rows).toHaveLength(1);
+      // A stale window cannot mutate or reconcile the last known good rows.
+      expect(await aggregatePopularity({
+        prisma, now: new Date('2026-12-28T02:00:00Z'), reconcileLegacy: true,
+      })).toMatchObject({ ok: false, popularityRowsUpserted: 0, obsoleteCellsRemoved: 0 });
+      expect((await db.query('SELECT * FROM "StationPopularity"')).rows).toHaveLength(1);
+      await db.exec('DELETE FROM "StationStatusObservation"');
+      expect(await aggregatePopularity({ prisma, now, reconcileLegacy: true })).toMatchObject({ ok: false, obsoleteCellsRemoved: 0 });
+      expect((await db.query('SELECT * FROM "StationPopularity"')).rows).toHaveLength(1);
+    } finally {
+      await db.close();
+    }
+  }, 30000);
 });

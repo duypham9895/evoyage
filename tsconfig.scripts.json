@@ -8,6 +8,8 @@
   },
   "include": [
     "scripts/crawl-energy-prices.ts",
+    "scripts/aggregate-station-popularity.ts",
+    "scripts/prune-stale-data.ts",
     "scripts/update-readme-stats.ts",
     "scripts/__fixtures__/energy-prices/capture-fixtures.ts",
     "src/lib/energy-prices/**/*.ts"
