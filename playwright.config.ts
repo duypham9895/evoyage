@@ -40,6 +40,12 @@ export default defineConfig({
       use: {
         browserName: 'firefox',
         viewport: { width: 1440, height: 900 },
+        // CI's virtual graphics driver is blocklisted for WebGL2 by Firefox.
+        // Exercise the real Mapbox renderer, not a skipped or mocked canvas.
+        // Only the isolated CI browser overrides the graphics blocklist.
+        ...(process.env.CI ? {
+          launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true } },
+        } : {}),
       },
     },
     // Mobile browsers (reference design viewport 393x852)
