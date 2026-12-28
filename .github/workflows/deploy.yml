@@ -100,6 +100,14 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium webkit firefox
 
+      # Build the production bundle once for E2E so Playwright exercises `next start`
+      # (no <nextjs-portal> dev overlay, no React dev-mode eval() under strict CSP,
+      # and no lazy per-route compilation races across parallel workers).
+      - name: Build app for E2E
+        run: npm run build
+        env:
+          NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: ${{ secrets.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN || 'pk.dummy_token_for_ci_build' }}
+
       - name: Run E2E tests
         timeout-minutes: 15
         run: npx playwright test --workers=2
