@@ -18,8 +18,8 @@ import { useUrlState, parseUrlState } from '@/hooks/useUrlState';
 import { usePrecautionaryStopInteractions } from '@/hooks/usePrecautionaryStopInteractions';
 import Header from '@/components/layout/Header';
 import ErrorBanner from '@/components/layout/ErrorBanner';
-import TripInput from '@/components/trip/TripInput';
-import SampleTripChips from '@/components/trip/SampleTripChips';
+import TripInput, { type RecentTripEntry } from '@/components/trip/TripInput';
+import SampleTripChips, { type SampleTripPick } from '@/components/trip/SampleTripChips';
 import BrandModelSelector from '@/components/trip/BrandModelSelector';
 import AddCustomVehicle from '@/components/trip/AddCustomVehicle';
 import BatteryStatusPanel from '@/components/trip/BatteryStatusPanel';
@@ -40,7 +40,7 @@ import MobileTabBar, { type MobileTab } from '@/components/layout/MobileTabBar';
 import DesktopTabBar from '@/components/layout/DesktopTabBar';
 import type { EVVehicleData, CustomVehicleInput, TripPlan, ChargingStationData } from '@/types';
 import type { RankedStation, ChargingStopWithAlternatives } from '@/types';
-import type { NominatimResult } from '@/lib/geo/nominatim';
+import { searchPlaces, type NominatimResult } from '@/lib/geo/nominatim';
 import type { WaypointData } from '@/components/trip/WaypointInput';
 import {
   DEFAULT_RANGE_SAFETY_FACTOR,
@@ -70,7 +70,7 @@ function HomeContent() {
   const { mode } = useMapMode();
   const hasMapboxToken = isUsableMapboxToken(process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN);
   const activeMapMode = hasMapboxToken ? mode : 'osm';
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const isMobile = useIsMobile();
 
   // Geolocation (lifted — shared between MapLocateButton and NearbyStations)
@@ -105,6 +105,7 @@ function HomeContent() {
   // Waypoints
   const [waypoints, setWaypoints] = useState<WaypointData[]>([]);
   const [isLoopTrip, setIsLoopTrip] = useState(false);
+  const preLoopDestinationRef = useRef<{ end: string; endCoords: { lat: number; lng: number } | null } | null>(null);
 
   // Vehicle
   const [selectedVehicle, setSelectedVehicle] = useState<EVVehicleData | null>(null);
@@ -344,8 +345,12 @@ function HomeContent() {
 
   // Capture coordinates from Nominatim selection
   const handleStartSelect = useCallback((result: NominatimResult) => {
-    setStartCoords({ lat: result.lat, lng: result.lng });
-  }, []);
+    const coords = { lat: result.lat, lng: result.lng };
+    setStartCoords(coords);
+    if (isLoopTrip) {
+      setEndCoords(coords);
+    }
+  }, [isLoopTrip]);
 
   const handleEndSelect = useCallback((result: NominatimResult) => {
     setEndCoords({ lat: result.lat, lng: result.lng });
@@ -376,6 +381,11 @@ function HomeContent() {
 
   // eVi: AI fills form state from parsed trip
   const fillFormFromEVi = useCallback((params: EViTripParams) => {
+    const isExplicitLoop = Boolean(params.start && params.end && params.start === params.end);
+    if ((params.start || params.end) && !isExplicitLoop) {
+      preLoopDestinationRef.current = null;
+      setIsLoopTrip(false);
+    }
     if (params.start) setStart(params.start);
     if (params.startLat != null && params.startLng != null) {
       setStartCoords({ lat: params.startLat, lng: params.startLng });
@@ -444,22 +454,36 @@ function HomeContent() {
     return () => window.cancelAnimationFrame(frame);
   }, [routeResultScrollTrigger, activeTab, desktopSidebarTab]);
 
-  // Pre-fill both inputs from a sample-trip chip. Coords are cleared so the
-  // existing flow (Nominatim resolves on submit / on suggestion click) still
-  // takes over — we don't auto-submit.
-  const handleSampleTripPick = useCallback((trip: { start: string; end: string }) => {
+  // Pre-fill both inputs and verified coordinates from a sample-trip chip.
+  const handleSampleTripPick = useCallback((trip: SampleTripPick) => {
     hapticLight();
+    preLoopDestinationRef.current = null;
+    setIsLoopTrip(false);
     setStart(trip.start);
     setEnd(trip.end);
-    setStartCoords(null);
-    setEndCoords(null);
+    setStartCoords({ lat: trip.startCoords.lat, lng: trip.startCoords.lng });
+    setEndCoords({ lat: trip.endCoords.lat, lng: trip.endCoords.lng });
+  }, []);
+
+  const handleRecentTripSelect = useCallback((trip: RecentTripEntry) => {
+    hapticLight();
+    preLoopDestinationRef.current = null;
+    setIsLoopTrip(false);
+    setStart(trip.start);
+    setEnd(trip.end);
+    setStartCoords(trip.startCoords ? { lat: trip.startCoords.lat, lng: trip.startCoords.lng } : null);
+    setEndCoords(trip.endCoords ? { lat: trip.endCoords.lat, lng: trip.endCoords.lng } : null);
   }, []);
 
   // Clear coords when text input changes manually
   const handleStartChange = useCallback((value: string) => {
     setStart(value);
     setStartCoords(null);
-  }, []);
+    if (isLoopTrip) {
+      setEnd(value);
+      setEndCoords(null);
+    }
+  }, [isLoopTrip]);
 
   const handleEndChange = useCallback((value: string) => {
     setEnd(value);
@@ -493,15 +517,19 @@ function HomeContent() {
   }, []);
 
   const handleToggleLoop = useCallback(() => {
-    setIsLoopTrip(prev => {
-      if (!prev && start) {
-        // When enabling loop, set end to start
-        setEnd(start);
-        setEndCoords(startCoords);
-      }
-      return !prev;
-    });
-  }, [start, startCoords]);
+    if (!isLoopTrip) {
+      preLoopDestinationRef.current = { end, endCoords };
+      setEnd(start);
+      setEndCoords(startCoords);
+      setIsLoopTrip(true);
+      return;
+    }
+    const previous = preLoopDestinationRef.current;
+    preLoopDestinationRef.current = null;
+    setEnd(previous?.end ?? '');
+    setEndCoords(previous?.endCoords ?? null);
+    setIsLoopTrip(false);
+  }, [isLoopTrip, start, startCoords, end, endCoords]);
 
   // Swipe gesture handlers for mobile tab switching
   const handleSwipeLeft = useCallback(() => {
@@ -520,15 +548,17 @@ function HomeContent() {
     // can leak it into the next unrelated plan.
     const sourceNotebookEntryId = planningNotebookEntryIdRef.current;
     planningNotebookEntryIdRef.current = null;
-    if (!start || !end) {
-      setError('Please enter start and end locations');
+    const effectiveEnd = isLoopTrip ? start : end;
+    const effectiveEndCoords = isLoopTrip ? startCoords : endCoords;
+    if (!start || !effectiveEnd) {
+      setError(t('route_error_missing_locations'));
       return;
     }
     if (!selectedVehicle && !customVehicle) {
-      setError('Please select a vehicle');
+      setError(t('route_error_missing_vehicle'));
       return;
     }
-    if (activeMapMode === 'mapbox' && (!startCoords || (!isLoopTrip && !endCoords))) {
+    if (activeMapMode === 'mapbox' && (!startCoords || !effectiveEndCoords)) {
       setError(t('plan_disabled_select_locations'));
       return;
     }
@@ -566,17 +596,52 @@ function HomeContent() {
     }, TRIP_CALC_ABORT_MS);
 
     try {
+      const resolvedWaypoints: WaypointData[] = [];
+      let waypointsUpdated = false;
+      for (const wp of waypoints) {
+        const trimmed = wp.name.trim();
+        if (!trimmed) {
+          resolvedWaypoints.push(wp);
+          continue;
+        }
+        if (wp.coords) {
+          resolvedWaypoints.push(wp);
+          continue;
+        }
+        let matches: readonly NominatimResult[] = [];
+        try {
+          matches = await searchPlaces(trimmed, controller.signal);
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') throw err;
+          matches = [];
+        }
+        if (planAbortRef.current !== controller) return;
+        if (matches.length === 0) {
+          clearPlanTimers();
+          planAbortRef.current = null;
+          setIsPlanning(false);
+          setIsSlowPlanning(false);
+          setError(t('waypoints_unresolved_error', { name: trimmed }));
+          return;
+        }
+        waypointsUpdated = true;
+        resolvedWaypoints.push({ name: wp.name, coords: { lat: matches[0].lat, lng: matches[0].lng } });
+      }
+      if (waypointsUpdated) {
+        setWaypoints(resolvedWaypoints);
+      }
+
       const response = await fetch('/api/route', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          start: isLoopTrip ? start : start,
-          end: isLoopTrip ? start : end,
+          start,
+          end: effectiveEnd,
           startLat: startCoords?.lat,
           startLng: startCoords?.lng,
-          endLat: isLoopTrip ? startCoords?.lat : endCoords?.lat,
-          endLng: isLoopTrip ? startCoords?.lng : endCoords?.lng,
+          endLat: effectiveEndCoords?.lat,
+          endLng: effectiveEndCoords?.lng,
           vehicleId: selectedVehicle?.id ?? null,
           customVehicle: selectedVehicle ? null : customVehicle,
           currentBatteryPercent: currentBattery,
@@ -584,8 +649,8 @@ function HomeContent() {
           rangeSafetyFactor,
           provider: activeMapMode === 'mapbox' ? 'mapbox' : 'osrm',
           ...(departAt ? { departAt } : {}),
-          waypoints: waypoints
-            .filter(wp => wp.coords)
+          waypoints: resolvedWaypoints
+            .filter(wp => wp.coords && wp.name.trim())
             .map(wp => ({
               lat: wp.coords!.lat,
               lng: wp.coords!.lng,
@@ -599,7 +664,28 @@ function HomeContent() {
         // non-JSON body (gateway HTML, empty 500). Parsing first turned every
         // such failure into a raw SyntaxError in the error banner.
         const errorBody = await response.json().catch(() => null);
-        throw new Error(errorBody?.error ?? 'Route calculation failed');
+        const nonEmpty = (v: unknown): string | null =>
+          typeof v === 'string' && v.trim().length > 0 ? v : null;
+        if (response.status === 429) {
+          const headerRetry = Number(response.headers.get('Retry-After'));
+          const bodyRetry = typeof errorBody?.retryAfter === 'number' && Number.isFinite(errorBody.retryAfter)
+            ? errorBody.retryAfter
+            : NaN;
+          const rawRetry = Number.isFinite(bodyRetry) && bodyRetry > 0
+            ? bodyRetry
+            : (Number.isFinite(headerRetry) && headerRetry > 0 ? headerRetry : null);
+          if (rawRetry !== null) {
+            throw new Error(t('route_error_rate_limited_retry', { seconds: String(Math.ceil(rawRetry)) }));
+          }
+          const rateLimitError = locale === 'en'
+            ? (nonEmpty(errorBody?.error_en) ?? nonEmpty(errorBody?.error))
+            : (nonEmpty(errorBody?.error_vi) ?? nonEmpty(errorBody?.error));
+          throw new Error(rateLimitError ?? t('route_error_rate_limited'));
+        }
+        const apiError = locale === 'en'
+          ? (nonEmpty(errorBody?.error_en) ?? nonEmpty(errorBody?.error))
+          : (nonEmpty(errorBody?.error_vi) ?? nonEmpty(errorBody?.error));
+        throw new Error(apiError ?? t('route_error_calc_failed'));
       }
 
       const data = await response.json();
@@ -623,13 +709,16 @@ function HomeContent() {
       // Save to recent trips
       try {
         const recentTrip = {
-          start, end, startCoords, endCoords,
+          start,
+          end: effectiveEnd,
+          startCoords,
+          endCoords: effectiveEndCoords,
           vehicleId: selectedVehicle?.id ?? null,
           vehicleName: selectedVehicle ? `${selectedVehicle.brand} ${selectedVehicle.model}` : null,
           timestamp: Date.now(),
         };
         const saved = JSON.parse(localStorage.getItem('ev-recent-trips') ?? '[]');
-        const updated = [recentTrip, ...saved.filter((t: { start: string; end: string }) => t.start !== start || t.end !== end)].slice(0, 5);
+        const updated = [recentTrip, ...saved.filter((t: { start: string; end: string }) => t.start !== start || t.end !== effectiveEnd)].slice(0, 5);
         localStorage.setItem('ev-recent-trips', JSON.stringify(updated));
       } catch { /* localStorage unavailable */ }
 
@@ -641,11 +730,11 @@ function HomeContent() {
         } else {
           const savedTrip = notebook.save({
             start,
-            end,
+            end: effectiveEnd,
             startCoords: startCoords ?? undefined,
-            endCoords: endCoords ?? undefined,
-            waypoints: waypoints
-              .filter((wp) => wp.coords)
+            endCoords: effectiveEndCoords ?? undefined,
+            waypoints: resolvedWaypoints
+              .filter((wp) => wp.coords && wp.name.trim())
               .map((wp) => ({ lat: wp.coords!.lat, lng: wp.coords!.lng, name: wp.name })),
             isLoopTrip,
             vehicleId: selectedVehicle?.id ?? null,
@@ -665,7 +754,7 @@ function HomeContent() {
     } catch (err) {
       // Aborted (Cancel or timeout): the abort path already set state — no-op here.
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      setError(err instanceof Error ? err.message : 'An unknown error occurred');
+      setError(err instanceof Error ? err.message : t('route_error_unknown'));
     } finally {
       // Only clear if THIS calc is still the active one. A late response from a
       // previously-aborted calc must not overwrite the new in-flight calc's state.
@@ -676,7 +765,7 @@ function HomeContent() {
         setIsSlowPlanning(false);
       }
     }
-  }, [start, end, startCoords, endCoords, selectedVehicle, customVehicle, currentBattery, minArrival, rangeSafetyFactor, activeMapMode, waypoints, isLoopTrip, departAt, notebook, clearPlanTimers, t, handleDesktopTabChange, requestRouteResultScroll]);
+  }, [start, end, startCoords, endCoords, selectedVehicle, customVehicle, currentBattery, minArrival, rangeSafetyFactor, activeMapMode, waypoints, isLoopTrip, departAt, notebook, clearPlanTimers, t, locale, handleDesktopTabChange, requestRouteResultScroll]);
 
   // Phase 5 — Re-plan from a saved trip in the notebook. Loads every saved
   // param into page state, bumps lastViewedAt, and triggers handlePlanTrip
@@ -704,6 +793,7 @@ function HomeContent() {
           coords: { lat: wp.lat, lng: wp.lng },
         })),
       );
+      preLoopDestinationRef.current = null;
       setIsLoopTrip(trip.isLoopTrip);
       // Vehicle: try to fetch fresh data so naming/efficiency stays in sync
       if (trip.vehicleId) {
@@ -839,8 +929,14 @@ function HomeContent() {
         const updatedStops = prev.chargingStops.map((s, i) =>
           i === stopIndex ? updatedStop : s,
         );
+        const totalChargingTimeMin = Math.round(
+          updatedStops.reduce(
+            (sum, s) => sum + ('selected' in s ? s.selected.estimatedChargeTimeMin : s.estimatedChargingTimeMin),
+            0,
+          ),
+        );
 
-        return { ...prev, chargingStops: updatedStops };
+        return { ...prev, chargingStops: updatedStops, totalChargingTimeMin };
       });
       setNearbyStations(null);
     },
@@ -848,13 +944,14 @@ function HomeContent() {
   );
 
   const activeVehicle = selectedVehicle ?? customVehicle;
+  const effectiveEnd = isLoopTrip ? start : end;
   const hasRequiredRouteCoords = activeMapMode !== 'mapbox' || (
     startCoords != null && (isLoopTrip ? startCoords != null : endCoords != null)
   );
-  const canPlan = Boolean(start && end && activeVehicle && hasRequiredRouteCoords && !isPlanning);
+  const canPlan = Boolean(start && effectiveEnd && activeVehicle && hasRequiredRouteCoords && !isPlanning);
 
   // Shared controls content
-  const disabledReason = !start || !end
+  const disabledReason = !start || !effectiveEnd
     ? t('plan_disabled_route')
     : !activeVehicle
       ? t('plan_disabled_vehicle')
@@ -1032,7 +1129,7 @@ function HomeContent() {
             activeTab={activeTab}
             onTabChange={setActiveTab}
             hasVehicle={Boolean(activeVehicle)}
-            hasRoute={Boolean(start && end)}
+            hasRoute={Boolean(start && effectiveEnd)}
           />
 
           {/* Tab content */}
@@ -1047,6 +1144,7 @@ function HomeContent() {
                   onEndChange={handleEndChange}
                   onStartSelect={handleStartSelect}
                   onEndSelect={handleEndSelect}
+                  onRecentTripSelect={handleRecentTripSelect}
 
                   waypoints={waypoints}
                   onAddWaypoint={handleAddWaypoint}
@@ -1206,6 +1304,7 @@ function HomeContent() {
                   onEndChange={handleEndChange}
                   onStartSelect={handleStartSelect}
                   onEndSelect={handleEndSelect}
+                  onRecentTripSelect={handleRecentTripSelect}
                   waypoints={waypoints}
                   onAddWaypoint={handleAddWaypoint}
                   onRemoveWaypoint={handleRemoveWaypoint}

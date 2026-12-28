@@ -6,6 +6,23 @@ import PlaceAutocomplete from './PlaceAutocomplete';
 import WaypointInput from './WaypointInput';
 import type { WaypointData } from './WaypointInput';
 import type { NominatimResult } from '@/lib/geo/nominatim';
+import { isValidCoordinate } from '@/lib/geo/coordinate-validation';
+
+export interface RecentTripEntry {
+  readonly start: string;
+  readonly end: string;
+  readonly startCoords?: { readonly lat: number; readonly lng: number } | null;
+  readonly endCoords?: { readonly lat: number; readonly lng: number } | null;
+  readonly vehicleName?: string | null;
+  readonly timestamp: number;
+}
+
+function isValidCoord(value: unknown): value is { lat: number; lng: number } {
+  if (typeof value !== 'object' || value === null) return false;
+  const lat = (value as Record<string, unknown>).lat;
+  const lng = (value as Record<string, unknown>).lng;
+  return typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng) && isValidCoordinate(lat, lng);
+}
 
 interface TripInputProps {
   readonly start: string;
@@ -14,6 +31,7 @@ interface TripInputProps {
   readonly onEndChange: (value: string) => void;
   readonly onStartSelect?: (result: NominatimResult) => void;
   readonly onEndSelect?: (result: NominatimResult) => void;
+  readonly onRecentTripSelect?: (trip: RecentTripEntry) => void;
   // Waypoint props (optional for backward compatibility)
   readonly waypoints?: readonly WaypointData[];
   readonly onAddWaypoint?: (afterIndex: number) => void;
@@ -41,6 +59,7 @@ export default function TripInput({
   onEndChange,
   onStartSelect,
   onEndSelect,
+  onRecentTripSelect,
   waypoints,
   onAddWaypoint,
   onRemoveWaypoint,
@@ -130,24 +149,44 @@ export default function TripInput({
       </div>
 
       {/* Recent trips — show when both inputs are empty */}
-      {!start && !end && <RecentTrips onSelect={(s, e) => { onStartChange(s); onEndChange(e); }} />}
+      {!start && !end && (
+        <RecentTrips
+          onSelect={(trip) => {
+            if (onRecentTripSelect) {
+              onRecentTripSelect(trip);
+            } else {
+              onStartChange(trip.start);
+              onEndChange(trip.end);
+            }
+          }}
+        />
+      )}
     </div>
   );
 }
 
 /** Recent trips saved in localStorage */
-function RecentTrips({ onSelect }: { readonly onSelect: (start: string, end: string) => void }) {
+function RecentTrips({ onSelect }: { readonly onSelect: (trip: RecentTripEntry) => void }) {
   const { t } = useLocale();
-  const [trips, setTrips] = useState<readonly { start: string; end: string; vehicleName?: string | null; timestamp: number }[]>([]);
+  const [trips, setTrips] = useState<readonly RecentTripEntry[]>([]);
 
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('ev-recent-trips') ?? '[]');
       if (!Array.isArray(saved)) return;
-      const valid = saved.filter(
-        (t: unknown): t is { start: string; end: string; vehicleName?: string | null; timestamp: number } =>
-          typeof t === 'object' && t !== null && typeof (t as Record<string, unknown>).start === 'string' && typeof (t as Record<string, unknown>).end === 'string'
-      );
+      const valid = saved
+        .filter(
+          (item: unknown): item is RecentTripEntry =>
+            typeof item === 'object' &&
+            item !== null &&
+            typeof (item as Record<string, unknown>).start === 'string' &&
+            typeof (item as Record<string, unknown>).end === 'string',
+        )
+        .map((item) => ({
+          ...item,
+          startCoords: isValidCoord(item.startCoords) ? item.startCoords : null,
+          endCoords: isValidCoord(item.endCoords) ? item.endCoords : null,
+        }));
       // localStorage is an external system; reading on mount via useEffect is the
       // hydration-safe pattern in 'use client' (a useState initializer would mismatch SSR).
       if (valid.length > 0) {
@@ -166,7 +205,8 @@ function RecentTrips({ onSelect }: { readonly onSelect: (start: string, end: str
         {trips.map((trip, i) => (
           <button
             key={i}
-            onClick={() => onSelect(trip.start, trip.end)}
+            type="button"
+            onClick={() => onSelect(trip)}
             className="w-full text-left px-3 py-2.5 rounded-lg bg-[var(--color-background)] border border-[var(--color-surface-hover)] hover:border-[var(--color-accent)]/30 transition-colors"
           >
             <div className="text-sm truncate" title={`${trip.start} → ${trip.end}`}>
