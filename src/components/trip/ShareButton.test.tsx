@@ -17,7 +17,16 @@ vi.mock('@/lib/locale', () => ({
 
 vi.mock('@/lib/analytics', () => ({ trackShareClicked: vi.fn() }));
 vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn().mockResolvedValue('data:image/png;base64,') } }));
-vi.mock('html-to-image', () => ({ toPng: vi.fn() }));
+const renderShareCardToPngBlobMock = vi.fn();
+vi.mock('@/lib/trip/share-card-canvas', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/trip/share-card-canvas')>(
+    '@/lib/trip/share-card-canvas',
+  );
+  return {
+    ...actual,
+    renderShareCardToPngBlob: (...args: unknown[]) => renderShareCardToPngBlobMock(...args),
+  };
+});
 
 const TRIP_PLAN = {
   tripId: 'trip-1',
@@ -150,5 +159,45 @@ describe('ShareButton — modal layering (Finding 3)', () => {
     openModalInsideSheet();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('ShareButton — planned share snapshot (#254) and image error display (#262)', () => {
+  it('uses shareParams instead of unsubmitted window.location edits and invalidates cache when shareParams changes (#254)', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ url: 'https://evoyage.duypham.me/s/AbC1234' }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ url: 'https://evoyage.duypham.me/s/XyZ9876' }), { status: 201 }));
+    vi.stubGlobal('fetch', fetchMock);
+    writeText.mockResolvedValue(undefined);
+
+    window.history.replaceState(null, '', '/plan?start=HCMC&end=Hanoi');
+    const firstParams = 'start=HCMC&end=Da+Lat&slat=10.776900&slng=106.700900&elat=11.940400&elng=108.458300&vid=veh-1';
+    const { rerender } = render(<ShareButton tripPlan={TRIP_PLAN} shareParams={firstParams} />);
+
+    fireEvent.click(screen.getAllByRole('button', { name: messages.share_button })[0]);
+    fireEvent.click(await screen.findByRole('button', { name: messages.share_copy_link }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({ params: firstParams });
+
+    const secondParams = 'start=HCMC&end=Vung+Tau&vid=veh-1';
+    rerender(<ShareButton tripPlan={TRIP_PLAN} shareParams={secondParams} />);
+    fireEvent.click(await screen.findByRole('button', { name: messages.share_copy_link }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).toEqual({ params: secondParams });
+  });
+
+  it('shows the image error alert when PNG rendering fails even while linkState is idle (#262)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderShareCardToPngBlobMock.mockRejectedValueOnce(new Error('canvas failure'));
+
+    render(<ShareButton tripPlan={TRIP_PLAN} />);
+    fireEvent.click(screen.getAllByRole('button', { name: messages.share_button })[0]);
+    fireEvent.click(await screen.findByRole('button', { name: messages.share_download }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(messages.share_error);
+    expect(screen.getByRole('button', { name: messages.share_copy_link })).toBeEnabled();
   });
 });
