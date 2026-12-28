@@ -16,6 +16,9 @@ interface MapLocateButtonProps {
   readonly loading: boolean;
   readonly error: GeolocationErrorType | null;
   readonly geolocationSupported: boolean;
+  readonly radiusKm?: number;
+  readonly hideInfoBar?: boolean;
+  readonly suppressAutoFetch?: boolean;
   readonly onRequestLocation: () => void;
   readonly onStationsFound: (stations: readonly NearbyStationWithDistance[]) => void;
   readonly onSwitchToStationsTab: () => void;
@@ -29,6 +32,9 @@ export default function MapLocateButton({
   loading,
   error,
   geolocationSupported,
+  radiusKm = 5,
+  hideInfoBar = false,
+  suppressAutoFetch = false,
   onRequestLocation,
   onStationsFound,
   onSwitchToStationsTab,
@@ -41,6 +47,13 @@ export default function MapLocateButton({
   } | null>(null);
   const [fetchError, setFetchError] = useState(false);
   const autoDismissRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const radiusKmRef = useRef(radiusKm);
+
+  useEffect(() => {
+    radiusKmRef.current = radiusKm;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setInfoBar((prev) => (prev && prev.radius !== radiusKm ? null : prev));
+  }, [radiusKm]);
 
   const handleTap = useCallback(() => {
     setFetchError(false);
@@ -67,8 +80,13 @@ export default function MapLocateButton({
 
     setButtonState('located');
 
+    if (suppressAutoFetch) {
+      const locatedTimer = setTimeout(() => setButtonState('default'), 3000);
+      return () => clearTimeout(locatedTimer);
+    }
+
     // Fetch stations
-    const radius = 5;
+    const radius = radiusKmRef.current;
     const degBuffer = radius / 80;
     const bounds = [
       latitude - degBuffer,
@@ -112,7 +130,8 @@ export default function MapLocateButton({
         if (autoDismissRef.current) clearTimeout(autoDismissRef.current);
         autoDismissRef.current = setTimeout(() => setInfoBar(null), 10000);
       })
-      .catch(() => {
+      .catch((err) => {
+        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
         setFetchError(true);
         onStationsFound([]);
       });
@@ -126,7 +145,7 @@ export default function MapLocateButton({
       clearTimeout(locatedTimer);
       if (autoDismissRef.current) clearTimeout(autoDismissRef.current);
     };
-  }, [latitude, longitude, loading, error, onStationsFound]);
+  }, [latitude, longitude, loading, error, suppressAutoFetch, onStationsFound]);
 
   // Hide button if geolocation not supported. MUST come after all hooks so
   // the hook count stays stable across renders (Rules of Hooks).
@@ -204,7 +223,7 @@ export default function MapLocateButton({
       )}
 
       {/* Info bar at bottom of map */}
-      {infoBar && (
+      {infoBar && !hideInfoBar && (
         <div className="absolute bottom-0 left-0 right-0 z-[800] px-4 py-3 bg-[var(--color-surface)]/85 backdrop-blur-md flex items-center justify-between">
           <span className="text-sm text-[var(--color-text)]">
             {infoBar.count > 0

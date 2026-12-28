@@ -1,4 +1,5 @@
 import { type Page, expect } from 'playwright/test';
+import { matchesVehicleQuery } from '../../src/lib/vietnam-models';
 import geocodingFixture from '../fixtures/geocoding.json';
 import routeFixture from '../fixtures/route.json';
 import vehiclesFixture from '../fixtures/vehicles.json';
@@ -81,9 +82,10 @@ export async function mockAPIs(page: Page): Promise<void> {
     return route.continue();
   });
 
-  // Mirrors GET /api/vehicles: ?id= returns one vehicle (or 404), otherwise the list.
+  // Mirrors GET /api/vehicles: ?id= returns one vehicle (or 404), otherwise filters the list.
   await page.route('**/api/vehicles**', (route) => {
-    const id = new URL(route.request().url()).searchParams.get('id');
+    const { searchParams } = new URL(route.request().url());
+    const id = searchParams.get('id');
     if (id) {
       const vehicle = vehiclesFixture.vehicles.find((v) => v.id === id);
       return route.fulfill({
@@ -92,10 +94,16 @@ export async function mockAPIs(page: Page): Promise<void> {
         body: JSON.stringify(vehicle ?? { error: 'Vehicle not found' }),
       });
     }
+    const vietnamOnly = searchParams.get('vietnamOnly') !== 'false';
+    const query = (searchParams.get('q') ?? '').slice(0, 200);
+    const filtered = vehiclesFixture.vehicles.filter((v) => {
+      if (vietnamOnly && !v.availableInVietnam) return false;
+      return matchesVehicleQuery(v, query);
+    });
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(vehiclesFixture),
+      body: JSON.stringify({ vehicles: filtered, count: filtered.length }),
     });
   });
 

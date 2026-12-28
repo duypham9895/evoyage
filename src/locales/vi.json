@@ -613,5 +613,15 @@
   "privacy_last_updated": "Cập nhật lần cuối: 02/11/2026",
   "language_toggle_aria": "EN – Chuyển sang tiếng Anh",
   "language_toggle_aria": "EN – Chuyển sang tiếng Anh",
-  "plan_page_heading": "Lên lộ trình xe điện"
+  "plan_page_heading": "Lên lộ trình xe điện",
+  "vehicles_rate_limited": "Bạn tìm quá nhanh. Vui lòng thử lại sau ít phút.",
+  "vehicles_rate_limited_retry": "Bạn tìm quá nhanh. Vui lòng thử lại sau {{seconds}} giây.",
+  "vehicles_fetch_error": "Không tải được danh sách xe. Vui lòng thử lại.",
+  "notebook_replan_vehicle_load_failed": "Không tải được thông tin xe {{vehicle}} của chuyến đã lưu. Vui lòng thử mở lại hoặc chọn xe khác trước khi tính lộ trình.",
+  "nearby_clear_filters": "Xoá bộ lọc",
+  "nearby_radius_fetch_error": "Chưa tải được trạm sạc trong phạm vi {{radius}} km.",
+  "nearby_showing_last_loaded_radius": "Đang hiển thị kết quả gần nhất đã tải trong phạm vi {{radius}} km.",
+  "feedback_rating_group_aria": "Đánh giá",
+  "feedback_rating_star_one_aria": "Đánh giá 1 sao",
+  "feedback_rating_star_many_aria": "Đánh giá {{count}} sao"
 }

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { VIETNAM_MODELS } from '@/lib/vietnam-models';
+import { VIETNAM_MODELS, matchesVehicleQuery } from '@/lib/vietnam-models';
 import { checkRateLimit, getClientIp, vehiclesLimiter } from '@/lib/rate-limit';
 import type { EVVehicleData } from '@/types';
 
@@ -163,10 +163,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (query) {
-    filtered = filtered.filter((v) => {
-      const searchable = `${v.brand} ${v.model} ${v.variant ?? ''}`.toLowerCase();
-      return searchable.includes(query);
-    });
+    filtered = filtered.filter((v) => matchesVehicleQuery(v, query));
   }
 
   return NextResponse.json({ vehicles: filtered, count: filtered.length });

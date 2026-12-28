@@ -142,4 +142,13 @@ describe('AddCustomVehicle — accessible dialog (design-system-research-2026-11
     expect(onClose).toHaveBeenCalled();
     expect(onSave).not.toHaveBeenCalled();
   });
+
+  it('associates all four visible labels with their corresponding inputs (#228)', () => {
+    render(<AddCustomVehicle isOpen onClose={() => {}} onSave={() => {}} />);
+
+    expect(screen.getByLabelText(vi_dict.brand)).toHaveAttribute('name', 'brand');
+    expect(screen.getByLabelText(vi_dict.model)).toHaveAttribute('name', 'model');
+    expect(screen.getByLabelText(vi_dict.battery_capacity)).toHaveAttribute('name', 'batteryCapacityKwh');
+    expect(screen.getByLabelText(vi_dict.official_range)).toHaveAttribute('name', 'officialRangeKm');
+  });
 });

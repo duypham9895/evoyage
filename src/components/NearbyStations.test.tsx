@@ -30,6 +30,10 @@ const translations: Record<string, string> = {
   nearby_active: 'Active',
   nearby_busy: 'Busy',
   nearby_inactive: 'Inactive',
+  nearby_clear_filters: 'Clear filters',
+  nearby_radius_fetch_error: "Couldn't load stations within {{radius}} km.",
+  nearby_showing_last_loaded_radius: 'Showing last loaded results within {{radius}} km.',
+  plan_calc_timeout_retry: 'Retry',
 };
 
 vi.mock('@/lib/locale', () => ({
@@ -633,5 +637,84 @@ describe('NearbyStations', () => {
       const fg = tokenHex(textColorToken(el.className));
       expect(contrastRatio(fg, surface)).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
     }
+  });
+
+  it('keeps active CHAdeMO filter chip removable after shrinking radius (#249)', async () => {
+    mockGeoState = { latitude: 10.800, longitude: 106.700, accuracy: 50, loading: false, error: null };
+    const farChademo = {
+      ...MOCK_STATIONS[0],
+      id: 'st-far',
+      name: 'Far CHAdeMO',
+      latitude: 10.834, // ~3.8 km north
+      longitude: 106.700,
+      connectorTypes: ['CHAdeMO'],
+    };
+    const nearCcs2 = {
+      ...MOCK_STATIONS[1],
+      id: 'st-near',
+      name: 'Near CCS2',
+      latitude: 10.805,
+      longitude: 106.700,
+      connectorTypes: ['CCS2'],
+    };
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stations: [nearCcs2, farChademo] }) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stations: [nearCcs2] }) });
+
+    render(<NearbyStations />);
+    await waitFor(() => expect(screen.getByText('Far CHAdeMO')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText('Filters'));
+    fireEvent.click(screen.getByRole('button', { name: 'CHAdeMO' }));
+    expect(screen.queryByText('Near CCS2')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '2 km' }));
+    await waitFor(() => expect(screen.getByText('No stations found within 2 km')).toBeInTheDocument());
+
+    const chademoChip = screen.getByRole('button', { name: 'CHAdeMO' });
+    expect(chademoChip).toBeInTheDocument();
+    fireEvent.click(chademoChip);
+    expect(await screen.findByText('Near CCS2')).toBeInTheDocument();
+  });
+
+  it('shows retry banner and last-loaded radius disclosure when changing radius fails (#250)', async () => {
+    mockGeoState = { latitude: 10.800, longitude: 106.700, accuracy: 50, loading: false, error: null };
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stations: MOCK_STATIONS }) })
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stations: MOCK_STATIONS }) });
+
+    render(<NearbyStations />);
+    await waitFor(() => expect(screen.getByText('VinFast Thủ Đức')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: '10 km' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent("Couldn't load stations within 10 km.");
+    expect(screen.getByText('Showing last loaded results within 5 km.')).toBeInTheDocument();
+    expect(alert).not.toHaveTextContent('HTTP 503');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('reports filtered stations and loaded radius via onStationsChange (#251)', async () => {
+    const onStationsChange = vi.fn();
+    mockGeoState = { latitude: 10.800, longitude: 106.700, accuracy: 50, loading: false, error: null };
+    const farStation = { ...MOCK_STATIONS[0], id: 'st-far', latitude: 10.834, longitude: 106.700 };
+    const nearStation = { ...MOCK_STATIONS[1], id: 'st-near', latitude: 10.805, longitude: 106.700 };
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stations: [nearStation, farStation] }) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ stations: [nearStation] }) });
+
+    render(<NearbyStations onStationsChange={onStationsChange} />);
+    await waitFor(() => expect(onStationsChange).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ id: 'st-near' }), expect.objectContaining({ id: 'st-far' })]), 5));
+
+    fireEvent.click(screen.getByRole('button', { name: '2 km' }));
+    await waitFor(() => {
+      const lastCall = onStationsChange.mock.calls.at(-1);
+      expect(lastCall?.[0]).toHaveLength(1);
+      expect(lastCall?.[0][0].id).toBe('st-near');
+      expect(lastCall?.[1]).toBe(2);
+    });
   });
 });

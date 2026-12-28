@@ -290,4 +290,75 @@ describe('FeedbackModal — characterization (react-hooks compiler refactor)', (
     const fg = tokenHex(textColorToken(prompt.className));
     expect(contrastRatio(fg, tokenHex('surface'))).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
   });
+
+  it('clears support email validation error when switching to general feedback (#233)', async () => {
+    render(<FeedbackModal isOpen={true} onClose={() => {}} />);
+    fireEvent.click(screen.getByText('feedback_cat_contact_support'));
+    fireEvent.change(await screen.findByLabelText(/feedback_field_description/), {
+      target: { value: 'Need help with my trip plan.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'feedback_submit' }));
+    expect(await screen.findByText('feedback_email_required')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'feedback_back' }));
+    fireEvent.click(screen.getByText('feedback_cat_general_feedback'));
+    expect(screen.queryByText('feedback_email_required')).not.toBeInTheDocument();
+  });
+
+  it('portals to document.body, traps Tab/Shift+Tab inside the dialog, and skips hidden honeypot (#234)', async () => {
+    const opener = document.createElement('button');
+    opener.textContent = 'Open feedback';
+    document.body.appendChild(opener);
+    opener.focus();
+
+    const { unmount } = render(
+      <div data-testid="app-root">
+        <FeedbackModal isOpen={true} onClose={() => {}} />
+      </div>,
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.parentElement).toBe(document.body);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    // Move to form step to include honeypot input in DOM
+    fireEvent.click(screen.getByText('feedback_cat_report_issue'));
+    const honeypot = document.getElementById('feedback-website') as HTMLInputElement;
+    expect(honeypot).toBeInTheDocument();
+
+    // Tabbing around from Shift+Tab on first focusable stays inside dialog and never lands on honeypot
+    const firstBtn = dialog.querySelector<HTMLButtonElement>('button')!;
+    firstBtn.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(honeypot);
+
+    // Forward Tab from last focusable wraps back to first focusable inside dialog
+    const focusables = Array.from(dialog.querySelectorAll<HTMLElement>('button, input, textarea'))
+      .filter((el) => !el.hasAttribute('disabled') && !el.closest('[aria-hidden="true"]') && el.tabIndex !== -1);
+    const lastEl = focusables[focusables.length - 1]!;
+    lastEl.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: false });
+    expect(document.activeElement).toBe(focusables[0]);
+
+    unmount();
+    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it('restores focus to remounted feedback FAB trigger when opener unmounted as document.body (#234)', async () => {
+    const { unmount } = render(<FeedbackModal isOpen={true} onClose={() => {}} />);
+    // Simulate FeedbackFAB having unmounted the trigger before the modal mounted
+    document.body.focus();
+
+    const remountedFab = document.createElement('button');
+    remountedFab.setAttribute('data-feedback-fab-trigger', 'true');
+    document.body.appendChild(remountedFab);
+
+    unmount();
+    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    expect(document.activeElement).toBe(remountedFab);
+    remountedFab.remove();
+  });
 });

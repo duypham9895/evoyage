@@ -6,6 +6,39 @@ import type { EVVehicleData } from '@/types';
  *   1. Fallback when DB is unavailable (dev without Supabase)
  *   2. Source of truth for the seed script
  */
+function normalizeVehicleText(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+function compactVehicleText(value: string): string {
+  return normalizeVehicleText(value).replace(/[\s\-_./]+/g, '');
+}
+
+/**
+ * Match a search query against brand, model, and variant ignoring case,
+ * diacritics, and spacing/hyphen punctuation ("VF8" matches "VF 8").
+ */
+export function matchesVehicleQuery(
+  vehicle: Pick<EVVehicleData, 'brand' | 'model' | 'variant'>,
+  rawQuery: string,
+): boolean {
+  const queryNorm = normalizeVehicleText(rawQuery);
+  if (!queryNorm) return true;
+  const haystackNorm = normalizeVehicleText(
+    `${vehicle.brand} ${vehicle.model} ${vehicle.variant ?? ''}`,
+  );
+  const haystackCompact = compactVehicleText(haystackNorm);
+  const queryCompact = compactVehicleText(queryNorm);
+  if (haystackNorm.includes(queryNorm) || (queryCompact && haystackCompact.includes(queryCompact))) {
+    return true;
+  }
+  const tokens = queryNorm.split(/\s+/).filter(Boolean);
+  return tokens.every((tok) => {
+    const compactTok = compactVehicleText(tok);
+    return compactTok ? haystackCompact.includes(compactTok) : haystackNorm.includes(tok);
+  });
+}
+
 export const VIETNAM_MODELS: readonly EVVehicleData[] = [
   // ── VinFast ──
   {

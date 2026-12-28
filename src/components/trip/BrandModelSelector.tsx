@@ -3,10 +3,15 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocale } from '@/lib/locale';
 import { hapticLight } from '@/lib/haptics';
-import type { EVVehicleData } from '@/types';
+import type { CustomVehicleInput, EVVehicleData } from '@/types';
+
+type VehicleFetchError =
+  | { readonly kind: 'rate_limit'; readonly retryAfterSec: number | null }
+  | { readonly kind: 'error' };
 
 interface BrandModelSelectorProps {
   readonly selectedVehicle: EVVehicleData | null;
+  readonly customVehicle?: CustomVehicleInput | null;
   readonly onSelect: (vehicle: EVVehicleData | null) => void;
   readonly onCustomCarClick: () => void;
   readonly disabled?: boolean;
@@ -14,6 +19,7 @@ interface BrandModelSelectorProps {
 
 export default function BrandModelSelector({
   selectedVehicle,
+  customVehicle = null,
   onSelect,
   onCustomCarClick,
   disabled = false,
@@ -23,10 +29,17 @@ export default function BrandModelSelector({
   const [vietnamOnly, setVietnamOnly] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<VehicleFetchError | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const lastRetryNonceRef = useRef(0);
+  const requestIdRef = useRef(0);
   const detailRef = useRef<HTMLDivElement>(null);
 
-  const fetchVehicles = useCallback(async () => {
+  const fetchVehicles = useCallback(async (signal: AbortSignal) => {
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
     setIsLoading(true);
+    setFetchError(null);
     try {
       const params = new URLSearchParams({
         vietnamOnly: vietnamOnly.toString(),
@@ -35,29 +48,66 @@ export default function BrandModelSelector({
         params.set('q', searchQuery);
       }
 
-      const res = await fetch(`/api/vehicles?${params}`);
+      const res = await fetch(`/api/vehicles?${params}`, { signal });
+      if (signal.aborted || requestId !== requestIdRef.current) return;
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        if (signal.aborted || requestId !== requestIdRef.current) return;
+        setVehicles([]);
+        if (res.status === 429) {
+          const bodyRetry = typeof body?.retryAfter === 'number' && Number.isFinite(body.retryAfter) && body.retryAfter > 0
+            ? Math.ceil(body.retryAfter)
+            : null;
+          const headerVal = Number(res.headers.get('Retry-After'));
+          const headerRetry = Number.isFinite(headerVal) && headerVal > 0 ? Math.ceil(headerVal) : null;
+          setFetchError({ kind: 'rate_limit', retryAfterSec: bodyRetry ?? headerRetry });
+        } else {
+          setFetchError({ kind: 'error' });
+        }
+        return;
+      }
+
       const data = await res.json();
+      if (signal.aborted || requestId !== requestIdRef.current) return;
       setVehicles(data.vehicles ?? []);
+      setFetchError(null);
     } catch (err) {
-      console.error('Failed to fetch vehicles:', err);
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (err instanceof Error && err.name === 'AbortError') return;
+      if (signal.aborted || requestId !== requestIdRef.current) return;
+      setVehicles([]);
+      setFetchError({ kind: 'error' });
     } finally {
-      setIsLoading(false);
+      if (!signal.aborted && requestId === requestIdRef.current) {
+        setIsLoading(false);
+      }
     }
   }, [vietnamOnly, searchQuery]);
 
   useEffect(() => {
-    const timer = setTimeout(fetchVehicles, 300);
-    return () => clearTimeout(timer);
-  }, [fetchVehicles]);
+    const controller = new AbortController();
+    const isManualRetry = retryNonce !== lastRetryNonceRef.current;
+    lastRetryNonceRef.current = retryNonce;
+    const timer = setTimeout(() => {
+      void fetchVehicles(controller.signal);
+    }, isManualRetry ? 0 : 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [fetchVehicles, retryNonce]);
+
+  const activeCustomVehicle = !selectedVehicle ? customVehicle : null;
 
   useEffect(() => {
-    if (selectedVehicle && detailRef.current) {
+    if ((selectedVehicle || activeCustomVehicle) && detailRef.current) {
       const timer = setTimeout(() => {
         detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }, 100);
       return () => clearTimeout(timer);
     }
-  }, [selectedVehicle]);
+  }, [selectedVehicle, activeCustomVehicle]);
 
   // Group vehicles by brand
   const grouped = vehicles.reduce<Record<string, EVVehicleData[]>>((acc, v) => {
@@ -119,6 +169,27 @@ export default function BrandModelSelector({
           <div className="text-center py-4 text-sm text-[var(--color-text-secondary)]">
             {t('loading')}
           </div>
+        ) : fetchError ? (
+          <div
+            role="alert"
+            className="text-center py-4 px-3 space-y-2 rounded-lg bg-[var(--color-danger)]/10 text-sm text-[var(--color-danger)]"
+          >
+            <p>
+              {fetchError.kind === 'rate_limit'
+                ? fetchError.retryAfterSec !== null
+                  ? t('vehicles_rate_limited_retry', { seconds: String(fetchError.retryAfterSec) })
+                  : t('vehicles_rate_limited')
+                : t('vehicles_fetch_error')}
+            </p>
+            <button
+              type="button"
+              onClick={() => setRetryNonce((n) => n + 1)}
+              disabled={disabled}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--color-surface)] text-[var(--color-foreground)] border border-[var(--color-surface-hover)] hover:bg-[var(--color-surface-hover)] transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {t('plan_calc_timeout_retry')}
+            </button>
+          </div>
         ) : Object.keys(grouped).length === 0 ? (
           <div className="text-center py-4 text-sm text-[var(--color-text-secondary)]">
             {t('no_vehicles_found')}
@@ -175,7 +246,7 @@ export default function BrandModelSelector({
         {t('car_not_listed')}
       </button>
 
-      {/* Selected vehicle summary */}
+      {/* Selected vehicle summary (catalogue or custom) */}
       {selectedVehicle && (
         <div ref={detailRef} className="p-3 bg-[var(--color-background)] rounded-lg border border-[var(--color-surface-hover)]">
           <div className="flex items-center justify-between mb-1">
@@ -202,6 +273,28 @@ export default function BrandModelSelector({
             )}
           </div>
           {selectedVehicle.brand !== 'VinFast' && (
+            <div className="mt-2 text-xs text-[var(--color-warn)] bg-[var(--color-warn)]/10 px-2 py-1 rounded">
+              {t('vinfast_warning')}
+            </div>
+          )}
+        </div>
+      )}
+      {activeCustomVehicle && (
+        <div ref={detailRef} className="p-3 bg-[var(--color-background)] rounded-lg border border-[var(--color-surface-hover)]">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-sm font-semibold">
+              {activeCustomVehicle.brand} {activeCustomVehicle.model}
+            </span>
+          </div>
+          <div className="flex gap-3 text-xs text-[var(--color-text-secondary)]">
+            <span className="font-[family-name:var(--font-mono)]">
+              {t('vehicle_battery_label')} {activeCustomVehicle.batteryCapacityKwh} kWh
+            </span>
+            <span className="font-[family-name:var(--font-mono)]">
+              {t('vehicle_range_label')} {activeCustomVehicle.officialRangeKm} km
+            </span>
+          </div>
+          {activeCustomVehicle.brand.trim().toLowerCase() !== 'vinfast' && (
             <div className="mt-2 text-xs text-[var(--color-warn)] bg-[var(--color-warn)]/10 px-2 py-1 rounded">
               {t('vinfast_warning')}
             </div>

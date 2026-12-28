@@ -613,5 +613,15 @@
   "privacy_last_updated": "Last updated: 2026-11-02",
   "language_toggle_aria": "VI – Switch to Vietnamese",
   "language_toggle_aria": "VI – Switch to Vietnamese",
-  "plan_page_heading": "Plan your EV trip"
+  "plan_page_heading": "Plan your EV trip",
+  "vehicles_rate_limited": "Too many searches. Please try again in a moment.",
+  "vehicles_rate_limited_retry": "Too many searches. Please try again in {{seconds}} seconds.",
+  "vehicles_fetch_error": "Couldn't load vehicles. Please try again.",
+  "notebook_replan_vehicle_load_failed": "Couldn't load vehicle {{vehicle}} for this saved trip. Please try opening it again or select another vehicle before calculating.",
+  "nearby_clear_filters": "Clear filters",
+  "nearby_radius_fetch_error": "Couldn't load stations within {{radius}} km.",
+  "nearby_showing_last_loaded_radius": "Showing last loaded results within {{radius}} km.",
+  "feedback_rating_group_aria": "Rating",
+  "feedback_rating_star_one_aria": "Rate 1 star",
+  "feedback_rating_star_many_aria": "Rate {{count}} stars"
 }

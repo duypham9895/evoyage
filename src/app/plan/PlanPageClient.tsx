@@ -32,7 +32,7 @@ import EVi from '@/components/EVi';
 import EViFab from '@/components/trip/EViFab';
 import EViMobileSheet from '@/components/trip/EViMobileSheet';
 import EViNudge from '@/components/trip/EViNudge';
-import NearbyStations from '@/components/NearbyStations';
+import NearbyStations, { type RadiusKm } from '@/components/NearbyStations';
 import type { EViTripParams } from '@/lib/evi/types';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import MapLocateButton from '@/components/map/MapLocateButton';
@@ -88,13 +88,23 @@ function HomeContent() {
     getGeolocationSupportedServerSnapshot,
   );
   const [nearbyStations, setNearbyStations] = useState<readonly (ChargingStationData & { distanceKm: number })[] | null>(null);
+  const [nearbyRadiusKm, setNearbyRadiusKm] = useState<RadiusKm>(5);
+  const [hasManualNearbyLocation, setHasManualNearbyLocation] = useState(false);
+  const mobileStationsAutoGeoAttemptedRef = useRef(false);
   const handleStationsFound = useCallback((stations: readonly (ChargingStationData & { distanceKm: number })[]) => {
     setNearbyStations(stations);
   }, []);
+  const handleNearbyPanelStationsChange = useCallback(
+    (stations: readonly (ChargingStationData & { distanceKm: number })[]) => {
+      setNearbyStations(stations);
+    },
+    [],
+  );
 
   // Mobile tab state
   const [activeTab, setActiveTab] = useState<MobileTab>('route');
   const [isEViOpen, setIsEViOpen] = useState(false);
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
 
   // Trip inputs
   const [start, setStart] = useState('');
@@ -951,28 +961,48 @@ function HomeContent() {
       );
       preLoopDestinationRef.current = null;
       setIsLoopTrip(trip.isLoopTrip);
-      // Vehicle: try to fetch fresh data so naming/efficiency stays in sync
-      if (trip.vehicleId) {
-        const response = await fetch(`/api/vehicles?id=${encodeURIComponent(trip.vehicleId)}`).catch(() => null);
-        const data = response?.ok ? await response.json().catch(() => null) : null;
-        if (data) {
-          setSelectedVehicle(data);
-          setCustomVehicle(null);
-        }
-      } else if (trip.customVehicle) {
-        setCustomVehicle(trip.customVehicle);
-        setSelectedVehicle(null);
-      }
       setCurrentBattery(trip.currentBattery);
       setMinArrival(trip.minArrival);
       setRangeSafetyFactor(trip.rangeSafetyFactor);
       setDepartAtRaw(trip.departAt); // skip the picker tracker — this is system-driven, not user choice
+      // Vehicle: try to fetch fresh data so naming/efficiency stays in sync.
+      // Never silently fall back to the form's unrelated vehicle (#252).
+      // Confirmed 404 fails closed even when selectedVehicle already holds that id.
+      if (trip.vehicleId) {
+        const response = await fetch(`/api/vehicles?id=${encodeURIComponent(trip.vehicleId)}`).catch(() => null);
+        if (response?.status === 404) {
+          planningNotebookEntryIdRef.current = null;
+          setSelectedVehicle(null);
+          setCustomVehicle(null);
+          setError(t('notebook_vehicle_missing'));
+          return;
+        }
+        const data = response?.ok ? await response.json().catch(() => null) : null;
+        if (data && data.id === trip.vehicleId) {
+          setSelectedVehicle(data);
+          setCustomVehicle(null);
+        } else if (selectedVehicle?.id === trip.vehicleId) {
+          setCustomVehicle(null);
+        } else {
+          planningNotebookEntryIdRef.current = null;
+          setSelectedVehicle(null);
+          setCustomVehicle(null);
+          setError(t('notebook_replan_vehicle_load_failed', { vehicle: trip.vehicleName ?? trip.vehicleId }));
+          return;
+        }
+      } else if (trip.customVehicle) {
+        setCustomVehicle(trip.customVehicle);
+        setSelectedVehicle(null);
+      } else {
+        setSelectedVehicle(null);
+        setCustomVehicle(null);
+      }
       notebook.touch(trip.id);
       const daysSinceSaved = (Date.now() - new Date(trip.savedAt).getTime()) / (24 * 60 * 60 * 1000);
       trackTripReplannedFromNotebook(daysSinceSaved);
       setAutoPlanRequestId((id) => id + 1);
     },
-    [notebook, clearPlanTimers, clearAltStops],
+    [notebook, clearPlanTimers, clearAltStops, selectedVehicle, t],
   );
 
   // Notebook vehicle label: read it from the saved trip, not from the current
@@ -1265,17 +1295,20 @@ function HomeContent() {
     });
   }, [isMobile]);
 
-  // Mobile: auto-request geolocation when Stations tab is active (300ms debounce)
+  // Mobile: auto-request geolocation once when Stations tab is opened (300ms debounce).
+  // Stop retrying automatically after a denial, error, or manual address choice (#248).
   useEffect(() => {
-    if (activeTab !== 'stations') return;
-    if (geo.latitude != null || geo.loading) return; // Already have location or loading
+    if (!isMobile || activeTab !== 'stations') return;
+    if (mobileStationsAutoGeoAttemptedRef.current || hasManualNearbyLocation) return;
+    if (geo.latitude != null || geo.loading || geo.error != null) return;
 
     const timer = setTimeout(() => {
+      mobileStationsAutoGeoAttemptedRef.current = true;
       geo.requestLocation();
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [activeTab, geo.latitude, geo.loading, geo.requestLocation]);
+  }, [isMobile, activeTab, hasManualNearbyLocation, geo.latitude, geo.loading, geo.error, geo.requestLocation]);
 
   // Map component
   const mapContent = (
@@ -1308,7 +1341,13 @@ function HomeContent() {
       loading={geo.loading}
       error={geo.error as 'permission_denied' | 'position_unavailable' | 'timeout' | null}
       geolocationSupported={geolocationSupported}
-      onRequestLocation={geo.requestLocation}
+      radiusKm={nearbyRadiusKm}
+      hideInfoBar={isMobile ? activeTab === 'stations' : desktopSidebarTab === 'stations'}
+      suppressAutoFetch={hasManualNearbyLocation || (isMobile ? activeTab === 'stations' : desktopSidebarTab === 'stations')}
+      onRequestLocation={() => {
+        setHasManualNearbyLocation(false);
+        geo.requestLocation();
+      }}
       onStationsFound={handleStationsFound}
       onSwitchToStationsTab={handleFindNearbyStations}
     />
@@ -1383,6 +1422,7 @@ function HomeContent() {
             {activeTab === 'vehicle' && (
               <BrandModelSelector
                 selectedVehicle={selectedVehicle}
+                customVehicle={customVehicle}
                 onSelect={handleSelectVehicle}
                 onCustomCarClick={() => setShowCustomForm(true)}
                 disabled={isPlanning}
@@ -1416,7 +1456,16 @@ function HomeContent() {
             {activeTab === 'stations' && (
               <NearbyStations
                 initialLocation={geo.latitude != null && geo.longitude != null ? { lat: geo.latitude, lng: geo.longitude } : null}
-                onRequestLocation={geo.requestLocation}
+                externalLoading={geo.loading}
+                externalError={geo.error}
+                radius={nearbyRadiusKm}
+                onRadiusChange={setNearbyRadiusKm}
+                onManualLocationChange={setHasManualNearbyLocation}
+                onStationsChange={handleNearbyPanelStationsChange}
+                onRequestLocation={() => {
+                  setHasManualNearbyLocation(false);
+                  geo.requestLocation();
+                }}
               />
             )}
 
@@ -1441,7 +1490,9 @@ function HomeContent() {
         </MobileBottomSheet>
 
         {/* eVi FAB + full-screen sheet (mobile only) */}
-        {!hideMobileFabs && <EViFab onOpen={() => setIsEViOpen(true)} isOpen={isEViOpen} />}
+        {!hideMobileFabs && !isFeedbackOpen && !showCustomForm && (
+          <EViFab onOpen={() => setIsEViOpen(true)} isOpen={isEViOpen} />
+        )}
         <EViMobileSheet
           isOpen={isEViOpen}
           onClose={() => setIsEViOpen(false)}
@@ -1452,11 +1503,14 @@ function HomeContent() {
         />
 
         {/* Feedback FAB */}
-        <FeedbackFAB hidden={hideMobileFabs} />
+        <FeedbackFAB
+          hidden={hideMobileFabs || isEViOpen || showCustomForm}
+          onOpenChange={setIsFeedbackOpen}
+        />
 
         {/* eVi discoverability nudge — one-time-per-session */}
         <EViNudge
-          shouldShow={showEviNudge && !hideMobileFabs}
+          shouldShow={showEviNudge && !hideMobileFabs && !isFeedbackOpen && !showCustomForm}
           onOpenEvi={handleOpenEviFromNudge}
           onDismiss={handleDismissEviNudge}
         />
@@ -1502,7 +1556,16 @@ function HomeContent() {
               <div className="animate-fadeIn" role="tabpanel" id="desktop-tabpanel-stations" aria-labelledby="desktop-tab-stations">
                 <NearbyStations
                   initialLocation={geo.latitude != null && geo.longitude != null ? { lat: geo.latitude, lng: geo.longitude } : null}
-                  onRequestLocation={geo.requestLocation}
+                  externalLoading={geo.loading}
+                  externalError={geo.error}
+                  radius={nearbyRadiusKm}
+                  onRadiusChange={setNearbyRadiusKm}
+                  onManualLocationChange={setHasManualNearbyLocation}
+                  onStationsChange={handleNearbyPanelStationsChange}
+                  onRequestLocation={() => {
+                    setHasManualNearbyLocation(false);
+                    geo.requestLocation();
+                  }}
                 />
               </div>
             ) : desktopSidebarTab === 'planTrip' ? (
@@ -1528,6 +1591,7 @@ function HomeContent() {
 
                 <BrandModelSelector
                   selectedVehicle={selectedVehicle}
+                  customVehicle={customVehicle}
                   onSelect={handleSelectVehicle}
                   onCustomCarClick={() => setShowCustomForm(true)}
                   disabled={isPlanning}
@@ -1592,11 +1656,11 @@ function HomeContent() {
       <ShareButton tripPlan={tripPlan} shareParams={plannedShareParams} />
 
       {/* Feedback FAB */}
-      <FeedbackFAB />
+      <FeedbackFAB hidden={showCustomForm} onOpenChange={setIsFeedbackOpen} />
 
       {/* eVi discoverability nudge — one-time-per-session */}
       <EViNudge
-        shouldShow={showEviNudge}
+        shouldShow={showEviNudge && !isFeedbackOpen && !showCustomForm}
         onOpenEvi={handleOpenEviFromNudge}
         onDismiss={handleDismissEviNudge}
       />

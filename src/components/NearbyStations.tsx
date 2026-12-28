@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useLocale } from '@/lib/locale';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import { haversineDistance } from '@/lib/routing/station-finder';
@@ -19,6 +19,12 @@ interface NearbyStationsProps {
   /** Triggers a fresh GPS poll on the parent's lifted geolocation. When omitted,
    *  falls back to the internal `useGeolocation` hook. */
   readonly onRequestLocation?: () => void;
+  readonly externalLoading?: boolean;
+  readonly externalError?: string | null;
+  readonly radius?: RadiusKm;
+  readonly onRadiusChange?: (radius: RadiusKm) => void;
+  readonly onManualLocationChange?: (hasManualLocation: boolean) => void;
+  readonly onStationsChange?: (stations: readonly (ChargingStationData & { distanceKm: number })[], radiusKm: RadiusKm) => void;
 }
 
 interface StationWithDistance extends ChargingStationData {
@@ -28,7 +34,7 @@ interface StationWithDistance extends ChargingStationData {
 // ── Constants ──
 
 const RADIUS_OPTIONS = [2, 5, 10, 25] as const;
-type RadiusKm = (typeof RADIUS_OPTIONS)[number];
+export type RadiusKm = (typeof RADIUS_OPTIONS)[number];
 
 const SPEED_OPTIONS = [
   { value: 0, labelKey: 'nearby_all_speeds' as const },
@@ -133,6 +139,8 @@ function RadiusSelector({
 }
 
 function FilterPanel({
+  isOpen,
+  onToggleOpen,
   connectorTypes,
   selectedConnectors,
   onToggleConnector,
@@ -141,7 +149,10 @@ function FilterPanel({
   providers,
   selectedProviders,
   onToggleProvider,
+  onClearFilters,
 }: {
+  readonly isOpen: boolean;
+  readonly onToggleOpen: () => void;
   readonly connectorTypes: readonly string[];
   readonly selectedConnectors: ReadonlySet<string>;
   readonly onToggleConnector: (ct: string) => void;
@@ -150,9 +161,9 @@ function FilterPanel({
   readonly providers: readonly string[];
   readonly selectedProviders: ReadonlySet<string>;
   readonly onToggleProvider: (provider: string) => void;
+  readonly onClearFilters: () => void;
 }) {
   const { t } = useLocale();
-  const [isOpen, setIsOpen] = useState(false);
 
   const activeFilterCount =
     selectedConnectors.size + (minSpeed > 0 ? 1 : 0) + selectedProviders.size;
@@ -160,7 +171,7 @@ function FilterPanel({
   return (
     <div className="space-y-2">
       <button
-        onClick={() => { hapticLight(); setIsOpen((prev) => !prev); }}
+        onClick={() => { hapticLight(); onToggleOpen(); }}
         className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-foreground)] transition-colors"
       >
         <span>{t('nearby_filters' as Parameters<typeof t>[0])}</span>
@@ -241,6 +252,16 @@ function FilterPanel({
               </div>
             </div>
           )}
+
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={() => { hapticLight(); onClearFilters(); }}
+              className="min-h-[36px] px-2.5 py-1.5 text-xs font-medium text-[var(--color-accent)] hover:underline underline-offset-2"
+            >
+              {t('nearby_clear_filters' as Parameters<typeof t>[0])}
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -314,7 +335,17 @@ function StationCard({
 
 // ── Main Component ──
 
-export default function NearbyStations({ onNavigateToStation, initialLocation, onRequestLocation }: NearbyStationsProps) {
+export default function NearbyStations({
+  onNavigateToStation,
+  initialLocation,
+  onRequestLocation,
+  externalLoading,
+  externalError,
+  radius: controlledRadius,
+  onRadiusChange,
+  onManualLocationChange,
+  onStationsChange,
+}: NearbyStationsProps) {
   const { t } = useLocale();
   const internalGeo = useGeolocation();
 
@@ -322,8 +353,8 @@ export default function NearbyStations({ onNavigateToStation, initialLocation, o
   const hasExternalLocation = initialLocation != null;
   const geoLatitude = hasExternalLocation ? initialLocation.lat : internalGeo.latitude;
   const geoLongitude = hasExternalLocation ? initialLocation.lng : internalGeo.longitude;
-  const geoLoading = hasExternalLocation ? false : internalGeo.loading;
-  const geoError = hasExternalLocation ? null : internalGeo.error;
+  const geoLoading = hasExternalLocation ? false : (externalLoading ?? internalGeo.loading);
+  const geoError = hasExternalLocation ? null : (externalError ?? internalGeo.error);
   const requestLocation = internalGeo.requestLocation;
   const clearError = internalGeo.clearError;
 
@@ -336,23 +367,40 @@ export default function NearbyStations({ onNavigateToStation, initialLocation, o
   const longitude = searchLocation?.lng ?? geoLongitude;
 
   // State
-  const [radius, setRadius] = useState<RadiusKm>(DEFAULT_RADIUS);
+  const [uncontrolledRadius, setUncontrolledRadius] = useState<RadiusKm>(DEFAULT_RADIUS);
+  const radius = controlledRadius ?? uncontrolledRadius;
   const [stations, setStations] = useState<readonly ChargingStationData[]>([]);
+  const [loadedRadius, setLoadedRadius] = useState<RadiusKm | null>(null);
+  const loadedLocationKeyRef = useRef<string | null>(null);
   const [fetchLoading, setFetchLoading] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   // Filters
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedConnectors, setSelectedConnectors] = useState<ReadonlySet<string>>(new Set());
   const [minSpeed, setMinSpeed] = useState(0);
   const [selectedProviders, setSelectedProviders] = useState<ReadonlySet<string>>(new Set());
 
-  // Derived: unique filter options from raw data
-  const connectorTypes = useMemo(() => getUniqueConnectorTypes(stations), [stations]);
-  const providers = useMemo(() => getUniqueProviders(stations), [stations]);
+  // Derived: union of raw data and currently selected filters so active chips
+  // stay visible and removable after shrinking radius (#249).
+  const connectorTypes = useMemo(() => {
+    const merged = new Set<string>(getUniqueConnectorTypes(stations));
+    for (const ct of selectedConnectors) merged.add(ct);
+    return Array.from(merged).sort();
+  }, [stations, selectedConnectors]);
+
+  const providers = useMemo(() => {
+    const merged = new Set<string>(getUniqueProviders(stations));
+    for (const p of selectedProviders) merged.add(p);
+    return Array.from(merged).sort();
+  }, [stations, selectedProviders]);
+
+  const locationKey = latitude !== null && longitude !== null ? `${latitude},${longitude}` : null;
 
   // Fetch stations when location + radius change
   useEffect(() => {
-    if (latitude === null || longitude === null) return;
+    if (latitude === null || longitude === null || locationKey === null) return;
 
     const controller = new AbortController();
     const center: LatLng = { lat: latitude, lng: longitude };
@@ -362,6 +410,10 @@ export default function NearbyStations({ onNavigateToStation, initialLocation, o
     // `react-hooks/set-state-in-effect`, but flipping loading=true before an
     // async fetch is intentional here. Cleanup tracked separately.
     /* eslint-disable react-hooks/set-state-in-effect */
+    if (loadedLocationKeyRef.current !== null && loadedLocationKeyRef.current !== locationKey) {
+      setStations([]);
+      setLoadedRadius(null);
+    }
     setFetchLoading(true);
     setFetchError(null);
     /* eslint-enable react-hooks/set-state-in-effect */
@@ -372,18 +424,25 @@ export default function NearbyStations({ onNavigateToStation, initialLocation, o
         return res.json();
       })
       .then((data: { stations: ChargingStationData[] }) => {
+        if (controller.signal.aborted) return;
         setStations(data.stations);
+        setLoadedRadius(radius);
+        loadedLocationKeyRef.current = locationKey;
       })
       .catch((err) => {
         if (err instanceof Error && err.name === 'AbortError') return;
         setFetchError(err instanceof Error ? err.message : 'Failed to fetch stations');
       })
       .finally(() => {
-        setFetchLoading(false);
+        if (!controller.signal.aborted) {
+          setFetchLoading(false);
+        }
       });
 
     return () => controller.abort();
-  }, [latitude, longitude, radius]);
+  }, [latitude, longitude, locationKey, radius, retryNonce]);
+
+  const effectiveRadius = fetchError && loadedRadius !== null ? loadedRadius : radius;
 
   // Compute filtered + sorted stations with distance
   const filteredStations: readonly StationWithDistance[] = useMemo(() => {
@@ -395,12 +454,24 @@ export default function NearbyStations({ onNavigateToStation, initialLocation, o
         ...s,
         distanceKm: haversineDistance(center, { lat: s.latitude, lng: s.longitude }),
       }))
-      .filter((s) => s.distanceKm <= radius)
+      .filter((s) => s.distanceKm <= effectiveRadius)
       .filter((s) => selectedConnectors.size === 0 || s.connectorTypes.some((ct) => selectedConnectors.has(ct)))
       .filter((s) => s.maxPowerKw >= minSpeed)
       .filter((s) => selectedProviders.size === 0 || selectedProviders.has(s.provider))
       .sort((a, b) => a.distanceKm - b.distanceKm);
-  }, [stations, latitude, longitude, radius, selectedConnectors, minSpeed, selectedProviders]);
+  }, [stations, latitude, longitude, effectiveRadius, selectedConnectors, minSpeed, selectedProviders]);
+
+  const hasLocation = latitude !== null && longitude !== null;
+
+  // Sync filtered stations + active radius back to the map (#251).
+  useEffect(() => {
+    if (!hasLocation || fetchLoading) return;
+    if (loadedRadius !== null) {
+      onStationsChange?.(filteredStations, loadedRadius);
+    } else if (fetchError) {
+      onStationsChange?.([], radius);
+    }
+  }, [hasLocation, fetchLoading, fetchError, loadedRadius, radius, filteredStations, onStationsChange]);
 
   // Handlers
   const handleToggleConnector = useCallback((ct: string) => {
@@ -427,6 +498,12 @@ export default function NearbyStations({ onNavigateToStation, initialLocation, o
     });
   }, []);
 
+  const handleClearFilters = useCallback(() => {
+    setSelectedConnectors(new Set());
+    setMinSpeed(0);
+    setSelectedProviders(new Set());
+  }, []);
+
   const handleNavigate = useCallback((station: ChargingStationData) => {
     hapticLight();
     onNavigateToStation?.(station);
@@ -434,20 +511,25 @@ export default function NearbyStations({ onNavigateToStation, initialLocation, o
   }, [onNavigateToStation]);
 
   const handleRadiusChange = useCallback((r: RadiusKm) => {
-    setRadius(r);
-  }, []);
+    if (controlledRadius === undefined) {
+      setUncontrolledRadius(r);
+    }
+    onRadiusChange?.(r);
+  }, [controlledRadius, onRadiusChange]);
 
   // Search-by-address handlers
   const handleSearchSelect = useCallback((result: NominatimResult) => {
     hapticLight();
     setSearchLocation({ lat: result.lat, lng: result.lng });
     setSearchQuery(result.displayName);
-  }, []);
+    onManualLocationChange?.(true);
+  }, [onManualLocationChange]);
 
   const handleResetToGps = useCallback(() => {
     hapticLight();
     setSearchLocation(null);
     setSearchQuery('');
+    onManualLocationChange?.(false);
     // Refresh GPS — prefer the parent's lifted geolocation when wired,
     // otherwise fall back to the internal hook.
     if (onRequestLocation) {
@@ -455,10 +537,9 @@ export default function NearbyStations({ onNavigateToStation, initialLocation, o
     } else {
       requestLocation();
     }
-  }, [onRequestLocation, requestLocation]);
+  }, [onManualLocationChange, onRequestLocation, requestLocation]);
 
   const isLoading = geoLoading || fetchLoading;
-  const hasLocation = latitude !== null && longitude !== null;
 
   // Geolocation error messages
   const geoErrorMessage = useMemo(() => {
@@ -479,7 +560,16 @@ export default function NearbyStations({ onNavigateToStation, initialLocation, o
       {!hasLocation && !isLoading && (
         <div className="space-y-3">
           <button
-            onClick={() => { hapticLight(); clearError(); requestLocation(); }}
+            onClick={() => {
+              hapticLight();
+              clearError();
+              onManualLocationChange?.(false);
+              if (onRequestLocation) {
+                onRequestLocation();
+              } else {
+                requestLocation();
+              }
+            }}
             className="w-full py-3.5 rounded-xl font-bold font-[family-name:var(--font-heading)] text-sm bg-[var(--color-accent)] text-[var(--color-background)] hover:opacity-90 active:scale-[0.98] transition-all"
           >
             {t('nearby_empty_use_location' as Parameters<typeof t>[0])}
@@ -545,6 +635,8 @@ export default function NearbyStations({ onNavigateToStation, initialLocation, o
 
           {/* Filters */}
           <FilterPanel
+            isOpen={filtersOpen}
+            onToggleOpen={() => setFiltersOpen((prev) => !prev)}
             connectorTypes={connectorTypes}
             selectedConnectors={selectedConnectors}
             onToggleConnector={handleToggleConnector}
@@ -553,22 +645,53 @@ export default function NearbyStations({ onNavigateToStation, initialLocation, o
             providers={providers}
             selectedProviders={selectedProviders}
             onToggleProvider={handleToggleProvider}
+            onClearFilters={handleClearFilters}
           />
 
           {/* Fetch error */}
           {fetchError && (
-            <div className="p-3 rounded-lg bg-[var(--color-danger)]/10 text-[var(--color-danger)] text-sm">
-              {fetchError}
+            <div
+              role="alert"
+              className="p-3 rounded-lg bg-[var(--color-danger)]/10 text-[var(--color-danger)] text-sm space-y-2"
+            >
+              <p>
+                {t('nearby_radius_fetch_error' as Parameters<typeof t>[0], { radius: String(radius) })}
+              </p>
+              <button
+                type="button"
+                onClick={() => setRetryNonce((n) => n + 1)}
+                className="min-h-[36px] px-3 py-2 rounded-lg text-xs font-semibold bg-[var(--color-surface)] text-[var(--color-foreground)] border border-[var(--color-surface-hover)] hover:bg-[var(--color-surface-hover)] transition-colors"
+              >
+                {t('plan_calc_timeout_retry' as Parameters<typeof t>[0])}
+              </button>
             </div>
+          )}
+
+          {/* Stale-radius disclosure when keeping previous successful results */}
+          {fetchError && loadedRadius !== null && loadedRadius !== radius && filteredStations.length > 0 && (
+            <p className="text-xs text-[var(--color-warn)]">
+              {t('nearby_showing_last_loaded_radius' as Parameters<typeof t>[0], { radius: String(loadedRadius) })}
+            </p>
           )}
 
           {/* Results count */}
           {!fetchError && (
-            <p className="text-xs text-[var(--color-text-secondary)]">
-              {filteredStations.length === 0
-                ? t('nearby_no_results' as Parameters<typeof t>[0], { radius: String(radius) })
-                : t('nearby_results_count' as Parameters<typeof t>[0], { count: String(filteredStations.length) })}
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs text-[var(--color-text-secondary)]">
+                {filteredStations.length === 0
+                  ? t('nearby_no_results' as Parameters<typeof t>[0], { radius: String(radius) })
+                  : t('nearby_results_count' as Parameters<typeof t>[0], { count: String(filteredStations.length) })}
+              </p>
+              {filteredStations.length === 0 && (selectedConnectors.size > 0 || minSpeed > 0 || selectedProviders.size > 0) && (
+                <button
+                  type="button"
+                  onClick={() => { hapticLight(); handleClearFilters(); }}
+                  className="shrink-0 min-h-[36px] px-2.5 py-1.5 text-xs font-medium text-[var(--color-accent)] hover:underline underline-offset-2"
+                >
+                  {t('nearby_clear_filters' as Parameters<typeof t>[0])}
+                </button>
+              )}
+            </div>
           )}
 
           {/* Station list */}

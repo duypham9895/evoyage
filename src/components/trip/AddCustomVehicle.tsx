@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { useLocale } from '@/lib/locale';
 import Dialog from '@/components/ui/Dialog';
 import type { CustomVehicleInput } from '@/types';
@@ -17,6 +17,11 @@ export default function AddCustomVehicle({
   onSave,
 }: AddCustomVehicleProps) {
   const { t } = useLocale();
+  const idPrefix = useId();
+  const brandId = `${idPrefix}-brand`;
+  const modelId = `${idPrefix}-model`;
+  const batteryId = `${idPrefix}-battery`;
+  const rangeId = `${idPrefix}-range`;
   const [brand, setBrand] = useState('');
   const [model, setModel] = useState('');
   const [batteryCapacityKwh, setBatteryCapacityKwh] = useState('');
@@ -49,10 +54,12 @@ export default function AddCustomVehicle({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()} title={t('add_vehicle')}>
       <form onSubmit={handleSubmit} className="space-y-3">
         <div>
-          <label className="text-xs text-[var(--color-text-secondary)] mb-1 block">
+          <label htmlFor={brandId} className="text-xs text-[var(--color-text-secondary)] mb-1 block">
             {t('brand')}
           </label>
           <input
+            id={brandId}
+            name="brand"
             type="text"
             value={brand}
             onChange={(e) => setBrand(e.target.value)}
@@ -64,10 +71,12 @@ export default function AddCustomVehicle({
         </div>
 
         <div>
-          <label className="text-xs text-[var(--color-text-secondary)] mb-1 block">
+          <label htmlFor={modelId} className="text-xs text-[var(--color-text-secondary)] mb-1 block">
             {t('model')}
           </label>
           <input
+            id={modelId}
+            name="model"
             type="text"
             value={model}
             onChange={(e) => setModel(e.target.value)}
@@ -79,10 +88,12 @@ export default function AddCustomVehicle({
         </div>
 
         <div>
-          <label className="text-xs text-[var(--color-text-secondary)] mb-1 block">
+          <label htmlFor={batteryId} className="text-xs text-[var(--color-text-secondary)] mb-1 block">
             {t('battery_capacity')}
           </label>
           <input
+            id={batteryId}
+            name="batteryCapacityKwh"
             type="number"
             value={batteryCapacityKwh}
             onChange={(e) => setBatteryCapacityKwh(e.target.value)}
@@ -95,10 +106,12 @@ export default function AddCustomVehicle({
         </div>
 
         <div>
-          <label className="text-xs text-[var(--color-text-secondary)] mb-1 block">
+          <label htmlFor={rangeId} className="text-xs text-[var(--color-text-secondary)] mb-1 block">
             {t('official_range')}
           </label>
           <input
+            id={rangeId}
+            name="officialRangeKm"
             type="number"
             value={officialRangeKm}
             onChange={(e) => setOfficialRangeKm(e.target.value)}

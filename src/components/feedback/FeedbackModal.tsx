@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocale } from '@/lib/locale';
 import StarRating from './StarRating';
 import FeedbackImageUpload from './FeedbackImageUpload';
@@ -48,6 +49,18 @@ const CATEGORIES: readonly FeedbackCategory[] = [
   'GENERAL_FEEDBACK',
 ];
 
+function getFocusableElements(root: HTMLElement): HTMLElement[] {
+  return Array.from(
+    root.querySelectorAll<HTMLElement>(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((el) => {
+    if (el.hasAttribute('disabled') || el.getAttribute('aria-hidden') === 'true') return false;
+    if (el.closest('[aria-hidden="true"]')) return false;
+    return el.tabIndex !== -1;
+  });
+}
+
 export default function FeedbackModal({
   isOpen,
   onClose,
@@ -56,6 +69,12 @@ export default function FeedbackModal({
   const { t } = useLocale();
   const formOpenedAt = useRef(0);
   const modalRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   // Form state
   const [step, setStep] = useState<ModalStep>(stationContext ? 'form' : 'category');
@@ -86,35 +105,75 @@ export default function FeedbackModal({
     formOpenedAt.current = Date.now();
   }, []);
 
-  // Close on Escape + focus trap
+  // Close on Escape + strict focus trap + opener focus restore (#234)
   useEffect(() => {
+    if (!isOpen) return;
+    const initialActive = document.activeElement;
+    previousFocusRef.current =
+      initialActive instanceof HTMLElement &&
+      initialActive !== document.body &&
+      initialActive !== document.documentElement
+        ? initialActive
+        : null;
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        e.preventDefault();
+        onCloseRef.current();
         return;
       }
-      // Focus trap: keep Tab within the modal
       if (e.key === 'Tab' && modalRef.current) {
-        const focusable = modalRef.current.querySelectorAll<HTMLElement>(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-        );
-        if (focusable.length === 0) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
+        const focusable = getFocusableElements(modalRef.current);
+        if (focusable.length === 0) {
+          e.preventDefault();
+          modalRef.current.focus();
+          return;
+        }
+        const first = focusable[0]!;
+        const last = focusable[focusable.length - 1]!;
+        const active = document.activeElement;
+        if (!modalRef.current.contains(active)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && (active === first || active === modalRef.current)) {
           e.preventDefault();
           last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
+        } else if (!e.shiftKey && active === last) {
           e.preventDefault();
           first.focus();
         }
       }
     };
     document.addEventListener('keydown', handleKeyDown);
-    // Auto-focus the modal on open
-    modalRef.current?.focus();
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+    const focusables = modalRef.current ? getFocusableElements(modalRef.current) : [];
+    (focusables[0] ?? modalRef.current)?.focus();
+
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      const restoreTarget = previousFocusRef.current;
+      window.requestAnimationFrame(() => {
+        const fabTrigger = document.querySelector<HTMLElement>('[data-feedback-fab-trigger="true"]');
+        if (
+          restoreTarget &&
+          restoreTarget !== document.body &&
+          restoreTarget !== document.documentElement &&
+          document.contains(restoreTarget)
+        ) {
+          restoreTarget.focus();
+        } else {
+          fabTrigger?.focus();
+        }
+      });
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !modalRef.current) return;
+    if (!modalRef.current.contains(document.activeElement)) {
+      const focusables = getFocusableElements(modalRef.current);
+      (focusables[0] ?? modalRef.current).focus();
+    }
+  }, [isOpen, step]);
 
   // Auto-close success after 3 seconds
   useEffect(() => {
@@ -127,6 +186,7 @@ export default function FeedbackModal({
   const handleSelectCategory = useCallback((cat: FeedbackCategory) => {
     setCategory(cat);
     setStep('form');
+    setValidationErrors({});
     formOpenedAt.current = Date.now();
     // Drop any prior upload so it doesn't leak across category changes
     // (e.g. user picks REPORT_ISSUE, attaches a photo, backs out, picks
@@ -135,6 +195,7 @@ export default function FeedbackModal({
   }, []);
 
   const handleBack = useCallback(() => {
+    setValidationErrors({});
     if (stationContext) {
       onClose();
     } else {
@@ -277,9 +338,9 @@ export default function FeedbackModal({
     }
   })();
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-[950] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       role="dialog"
       aria-modal="true"
@@ -287,10 +348,11 @@ export default function FeedbackModal({
     >
       <div
         ref={modalRef}
+        tabIndex={-1}
         className="
           bg-[var(--color-surface)] w-full sm:max-w-[480px]
           sm:rounded-2xl rounded-t-2xl
-          shadow-2xl
+          shadow-2xl outline-none
           max-h-[85vh] overflow-y-auto
           animate-[modalSlideUp_200ms_ease-out]
           sm:animate-[modalFadeIn_150ms_ease-out]
@@ -700,4 +762,8 @@ export default function FeedbackModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 }
