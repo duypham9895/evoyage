@@ -1120,7 +1120,7 @@ export default function TripSummary({ tripPlan, isLoading, vehicleEfficiencyWhPe
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-text-secondary)]">
                       {hasAlternatives && stop.selected.detourDriveTimeSec > 0 && (
                         <span>
-                          {t('stations_detour', { time: String(Math.round(stop.selected.detourDriveTimeSec * 2 / 60)) })}
+                          {t('stations_detour', { time: String(Math.round(stop.selected.detourDriveTimeSec / 60)) })}
                         </span>
                       )}
                       {hasAlternatives && (
@@ -1189,7 +1189,7 @@ export default function TripSummary({ tripPlan, isLoading, vehicleEfficiencyWhPe
                                 ? 'text-[var(--color-warn)] bg-[var(--color-warn)]/10'
                                 : 'text-[var(--color-danger)] bg-[var(--color-danger)]/10';
 
-                            const detourMin = Math.round(alt.detourDriveTimeSec * 2 / 60);
+                            const detourMin = Math.round(alt.detourDriveTimeSec / 60);
 
                             return (
                               <button

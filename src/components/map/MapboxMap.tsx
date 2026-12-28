@@ -294,7 +294,7 @@ function AlternativeMarker({
   const { t } = useLocale();
   const station = alt.station;
   const color = PROVIDER_COLORS[station.provider] ?? DEFAULT_MARKER_COLOR;
-  const detourMin = Math.round((alt.detourDriveTimeSec * 2) / 60);
+  const detourMin = Math.round(alt.detourDriveTimeSec / 60);
   const chargeTimeMin = Math.round(alt.estimatedChargeTimeMin);
 
   return (
