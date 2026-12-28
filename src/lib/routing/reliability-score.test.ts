@@ -30,11 +30,18 @@ describe('reliabilityMultiplier', () => {
     expect(reliabilityMultiplier({ reliability: 0.0, observationCount: 200 })).toBe(2.0);
   });
 
-  // BUG(p2-cron-silent-noops-and-observability): the gate checks observationCount only, so a reliability row frozen for a year still penalises the station. Fixer: change it.fails -> it once fixed, and carry computedAt through ReliabilityRecord and the map built in src/app/api/route/route.ts:440-447. See docs/bugs/2026-11-01-p2-cron-silent-noops-and-observability.md
-  it.fails('returns 1.0 (no penalty) when the reliability row was computed a year ago', () => {
+  // Regression (p2-cron-silent-noops-and-observability, #213): stale reliability rows outside the 30-day window must not penalise stations.
+  it('returns 1.0 (no penalty) when the reliability row was computed a year ago', () => {
     const oneYearAgo = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
-    // Spread keeps this compiling while ReliabilityRecord has no computedAt field.
-    const staleRecord = { reliability: 0.2, observationCount: 500, ...{ computedAt: oneYearAgo } };
+    const staleRecord = { reliability: 0.2, observationCount: 500, computedAt: oneYearAgo };
     expect(reliabilityMultiplier(staleRecord)).toBe(1.0);
+  });
+
+  it('applies the penalty within 30 days and gates rows older than 30 days', () => {
+    const now = Date.now();
+    const tenDaysAgo = new Date(now - 10 * 24 * 60 * 60 * 1000);
+    const thirtyOneDaysAgo = new Date(now - 31 * 24 * 60 * 60 * 1000);
+    expect(reliabilityMultiplier({ reliability: 0.2, observationCount: 500, computedAt: tenDaysAgo })).toBe(1.8);
+    expect(reliabilityMultiplier({ reliability: 0.2, observationCount: 500, computedAt: thirtyOneDaysAgo })).toBe(1.0);
   });
 });

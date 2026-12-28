@@ -86,7 +86,8 @@ export function renderMiniCardHtml(data: MiniCardData, labels: MiniCardLabels = 
   const compatLine = renderCompatLine(data.isCompatible, labels);
   const chargeTimeLine = renderChargeTime(data.estimatedChargeTimeMin, labels);
 
-  const portsLabel = escapeHtml(labels.ports.replace('{count}', String(data.portCount)));
+  const powerSummary = [data.maxPowerKw > 0 ? `${data.maxPowerKw} kW` : '', connectors].filter(Boolean).join(' ');
+  const portsLabel = data.portCount > 0 ? escapeHtml(labels.ports.replace('{count}', String(data.portCount))) : '';
   const lat = Number(data.latitude).toFixed(6);
   const lng = Number(data.longitude).toFixed(6);
 
@@ -95,10 +96,10 @@ export function renderMiniCardHtml(data: MiniCardData, labels: MiniCardLabels = 
       `<div style="font-weight:600;color:${providerColor};margin-bottom:4px">${name}</div>` +
       `<div style="display:flex;justify-content:space-between;color:#aab;font-size:11px;margin-bottom:3px">` +
         `<span>${data.distanceKm.toFixed(1)} km</span>` +
-        `<span>${data.maxPowerKw} kW ${connectors}</span>` +
+        (powerSummary ? `<span>${powerSummary}</span>` : '') +
       `</div>` +
       `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">` +
-        `<span style="font-size:11px;color:#aab">${portsLabel}</span>` +
+        (portsLabel ? `<span style="font-size:11px;color:#aab">${portsLabel}</span>` : `<span></span>`) +
         `<span style="font-size:11px;color:#aab">${provider}</span>` +
       `</div>` +
       `<div style="margin-bottom:3px">${statusBadge}</div>` +

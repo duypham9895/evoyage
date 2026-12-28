@@ -49,6 +49,13 @@ export async function aggregateReliability(
         "observationCount" = EXCLUDED."observationCount",
         "computedAt"       = EXCLUDED."computedAt"
     `;
+    if (stationsUpserted === 0) {
+      return {
+        ok: false,
+        stationsUpserted: 0,
+        errors: ['no observations in the 30-day window'],
+      };
+    }
     return { ok: true, stationsUpserted, errors: [] };
   } catch (err) {
     return {

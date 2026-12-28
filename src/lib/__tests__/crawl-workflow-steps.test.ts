@@ -19,6 +19,7 @@ import {
   stub,
   runStep,
   log,
+  WORKFLOW_STEP_TIMEOUT_MS,
 } from './helpers/workflow-step-runner';
 
 afterEach(cleanupWorkspaces);
@@ -77,7 +78,7 @@ const PR_STEPS: ReadonlyArray<readonly [string, string]> = [
   ['crawl-stations.yml', 'Open station-stats sync PR'],
 ];
 
-describe.skipIf(!hasBash)('crawl workflows: the PR step under bash -e', () => {
+describe.skipIf(!hasBash)('crawl workflows: the PR step under bash -e', { timeout: WORKFLOW_STEP_TIMEOUT_MS }, () => {
   it.each(PR_STEPS)('%s / %s arms auto-merge with the URL gh printed', (file, name) => {
     const { dir } = prWorkspace();
     const out = runStep(dir, runBlock(workflow(file), name), { GH_TOKEN: 'x', GH_MODE: 'ok' });
@@ -198,7 +199,7 @@ exit 0
 
 const RUN_URL = 'https://github.com/duypham9895/evoyage/actions/runs/123';
 
-describe.skipIf(!hasBash)('crawl workflows: the failure-issue step under bash -e', () => {
+describe.skipIf(!hasBash)('crawl workflows: the failure-issue step under bash -e', { timeout: WORKFLOW_STEP_TIMEOUT_MS }, () => {
   function runIssueStep(file: string, name: string, logContent: string) {
     const dir = workspace();
     stub(dir, 'gh', ISSUE_GH_STUB);

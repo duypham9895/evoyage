@@ -14,7 +14,7 @@ import { planChargingStops, findChargingDecisionPoints } from '@/lib/routing/rou
 import { applyBackupPressure } from '@/lib/routing/apply-backup-pressure';
 import { buildPrecautionaryStops } from '@/lib/routing/precautionary-stop-builder';
 import { calculateUsableRange } from '@/lib/routing/range-calculator';
-import { RELIABILITY_THRESHOLD } from '@/lib/routing/reliability-score';
+import { isReliabilityActive, type ReliabilityRecord } from '@/lib/routing/reliability-score';
 import { trackReliabilityCalibration } from '@/lib/analytics';
 import { cumulativeDistances, decodePolyline, encodePolyline } from '@/lib/geo/polyline';
 import { getCachedRoute, setCachedRoute } from '@/lib/routing/route-cache';
@@ -451,7 +451,7 @@ export async function POST(request: NextRequest) {
     // ADR-0007 — load reliability for every candidate station in one query.
     // Stations missing from the map (no Phase 3 data yet, or below threshold)
     // get default `null` and the ranker's reliability layer is a no-op.
-    const reliabilityMap = new Map<string, { reliability: number; observationCount: number }>();
+    const reliabilityMap = new Map<string, ReliabilityRecord>();
     if (decisionPoints.length > 0) {
       const allCandidateIds = Array.from(
         new Set(decisionPoints.flatMap((dp) => dp.candidates.map((c) => c.id))),
@@ -465,6 +465,7 @@ export async function POST(request: NextRequest) {
             reliabilityMap.set(r.stationId, {
               reliability: Number(r.reliability),
               observationCount: r.observationCount,
+              computedAt: r.computedAt,
             });
           }
         } catch (err) {
@@ -478,7 +479,7 @@ export async function POST(request: NextRequest) {
         let reliabilitySum = 0;
         for (const id of allCandidateIds) {
           const rec = reliabilityMap.get(id);
-          if (rec && rec.observationCount >= RELIABILITY_THRESHOLD) {
+          if (rec && isReliabilityActive(rec)) {
             nonGated += 1;
             reliabilitySum += rec.reliability;
           }

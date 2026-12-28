@@ -70,7 +70,7 @@ export function buildStopPopupHtml(
         | ~${chargingTime}min
       </p>
       <p style="font-size:11px;margin:4px 0 0;color:#888">
-        ${station.maxPowerKw}kW | ${connectors} | ${provider}
+        ${[station.maxPowerKw > 0 ? `${station.maxPowerKw}kW` : '', connectors, provider].filter(Boolean).join(' | ')}
       </p>
       <a href="https://www.google.com/maps/dir/?api=1&destination=${Number(station.latitude).toFixed(6)},${Number(station.longitude).toFixed(6)}"
          target="_blank" rel="noopener noreferrer"

@@ -71,11 +71,13 @@ export default function StationInfoChips({ station }: StationInfoChipsProps) {
       )}
 
       {/* Power chip */}
-      <BaseChip
-        className="text-[color:var(--color-accent)] border-[color:var(--color-accent)]"
-      >
-        <span>{maxPowerKw} kW</span>
-      </BaseChip>
+      {maxPowerKw > 0 && (
+        <BaseChip
+          className="text-[color:var(--color-accent)] border-[color:var(--color-accent)]"
+        >
+          <span>{maxPowerKw} kW</span>
+        </BaseChip>
+      )}
 
       {/* Connectors chip */}
       {connectorTypes.length > 0 && (
@@ -85,9 +87,11 @@ export default function StationInfoChips({ station }: StationInfoChipsProps) {
       )}
 
       {/* Port count chip */}
-      <BaseChip className="text-[color:var(--color-foreground)] border-[color:var(--color-surface-hover)]">
-        {t('station_ports', { count: String(portCount) })}
-      </BaseChip>
+      {portCount > 0 && (
+        <BaseChip className="text-[color:var(--color-foreground)] border-[color:var(--color-surface-hover)]">
+          {t('station_ports', { count: String(portCount) })}
+        </BaseChip>
+      )}
 
       {/* Operating hours chip */}
       {operatingHours !== null && (

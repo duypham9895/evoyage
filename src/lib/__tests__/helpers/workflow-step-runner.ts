@@ -20,6 +20,7 @@ const root = resolve(__dirname, '../../../..');
 
 export const BASH = '/bin/bash';
 export const hasBash = existsSync(BASH);
+export const WORKFLOW_STEP_TIMEOUT_MS = 20_000;
 
 export const workflow = (file: string) =>
   readFileSync(resolve(root, '.github/workflows', file), 'utf8');
@@ -82,6 +83,11 @@ export function runStep(
       ...env,
     },
     encoding: 'utf8',
+    timeout: WORKFLOW_STEP_TIMEOUT_MS,
   });
-  return { status: result.status ?? -1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
+  return {
+    status: result.status ?? -1,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr || (result.error ? result.error.message : ''),
+  };
 }

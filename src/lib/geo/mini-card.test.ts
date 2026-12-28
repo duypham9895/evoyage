@@ -166,9 +166,14 @@ describe('mini-card', () => {
   });
 
   describe('edge cases', () => {
-    it('renders with 0 ports', () => {
+    it('omits port count when portCount is 0 (unknown spec, #211)', () => {
       const html = renderMiniCardHtml({ ...baseData, portCount: 0 });
-      expect(html).toContain('0 ports');
+      expect(html).not.toContain('0 ports');
+    });
+
+    it('omits power readout when maxPowerKw is 0 (unknown spec, #211)', () => {
+      const html = renderMiniCardHtml({ ...baseData, maxPowerKw: 0, connectorTypes: [] });
+      expect(html).not.toContain('0 kW');
     });
 
     it('renders with empty connector types', () => {

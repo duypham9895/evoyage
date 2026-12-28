@@ -400,7 +400,7 @@ export default function ShareButton({ tripPlan }: ShareButtonProps) {
                 </span>
                 <span style={{ flex: 1, color: '#c9d1d9' }}>{trunc(s.name, 50)}</span>
                 <span style={{ color: '#8b949e', fontSize: 13 }}>
-                  {'isMore' in s ? '' : `${s.powerKw}kW | ${s.chargeTimeMin}m`}
+                  {'isMore' in s ? '' : s.powerKw > 0 ? `${s.powerKw}kW | ${s.chargeTimeMin}m` : `${s.chargeTimeMin}m`}
                 </span>
               </div>
             ))}

@@ -67,7 +67,7 @@ export default function StationCard({ station }: StationCardProps) {
 
       {/* Details row */}
       <div className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
-        <span>{station.maxPowerKw} kW</span>
+        {station.maxPowerKw > 0 && <span>{station.maxPowerKw} kW</span>}
         <span className={statusColor}>{statusLabel}</span>
         {station.estimatedChargeTimeMin != null && (
           <span>~{station.estimatedChargeTimeMin} min</span>

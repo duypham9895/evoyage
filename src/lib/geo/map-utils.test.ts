@@ -51,6 +51,18 @@ describe('buildStopPopupHtml', () => {
     expect(html).toContain('150kW');
     expect(html).toContain('CCS2');
   });
+
+  it('omits 0kW and empty connectors from the popup metadata row (#211)', () => {
+    const unknownStationStop = {
+      ...stop,
+      station: { ...stop.station, maxPowerKw: 0, connectorTypes: [] },
+    };
+    const html = buildStopPopupHtml(unknownStationStop, 'Navigate');
+
+    expect(html).not.toContain('0kW');
+    expect(html).not.toContain('|  |');
+    expect(html).toContain('VinFast');
+  });
 });
 
 describe('getStationColorKey', () => {
