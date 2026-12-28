@@ -44,6 +44,23 @@ These steps assume Severity 2 — the Supabase project is gone and you're starti
    default — exactly the case here, but exactly the case you want it to catch
    when you DIDN'T mean to point at prod.
 
+   Before making the database available to the app, enforce the backend-only
+   permissions contract. Review the table inventory in
+   `prisma/security/harden.sql` against the current Prisma schema; a change to
+   that inventory requires an explicit security review. With `DIRECT_URL`
+   pointing to the intended Supabase project:
+
+   ```bash
+   npx prisma db execute --file prisma/security/harden.sql
+   npx prisma db execute --file prisma/security/check.sql
+   ```
+
+   The hardening is transactional and does not alter row data. The check is
+   read-only and also runs in deploy CI. Keep the Supabase Data API disabled if
+   no client needs it; the backend uses the direct PostgreSQL connection.
+   Never add blanket public RLS policies to silence informational Advisor
+   notices. Re-run both scripts after intentional schema changes.
+
 4. **Seed the EV vehicle catalog (15 models).**
    ```bash
    npm run seed
