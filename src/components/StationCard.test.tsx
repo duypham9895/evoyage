@@ -58,14 +58,17 @@ describe('<StationCard />', () => {
     expect(trackStationTappedMock).not.toHaveBeenCalledWith(expect.anything(), expect.anything());
   });
 
-  it('still emits the station highlight event with the lat/lng-derived id, unaffected by the analytics change', () => {
+  it('still emits the station highlight event with the lat/lng-derived id and metadata (#242)', () => {
     render(<StationCard station={makeStation({ latitude: 10.5, longitude: 106.5 })} />);
     screen.getByText('evi_show_on_map').click();
-    expect(emitStationHighlightMock).toHaveBeenCalledWith({
-      stationId: '10.5-106.5',
-      latitude: 10.5,
-      longitude: 106.5,
-    });
+    expect(emitStationHighlightMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stationId: '10.5-106.5',
+        latitude: 10.5,
+        longitude: 106.5,
+        station: expect.objectContaining({ name: 'Test Station', maxPowerKw: 60 }),
+      }),
+    );
   });
 
   // BUG(D5-stations): the details row (power, charge time) and the Unavailable/Inactive status

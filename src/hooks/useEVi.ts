@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { ChatMessage, EViParseResponse, NearbyStationInfo } from '@/lib/evi/types';
-import { EVI_CONTEXT_MAX_CHARS } from '@/lib/evi/types';
+import { EVI_CONTEXT_MAX_CHARS, EVI_MESSAGE_MAX_CHARS } from '@/lib/evi/types';
 import { trackEviMessage } from '@/lib/analytics';
 
 // ── State Machine ──
@@ -51,10 +51,13 @@ const USER_AGENT = 'EVoyage/1.0 (https://evoyage.duypham.me)';
 function buildHistoryPayload(
   messages: readonly ChatMessage[],
 ): readonly { role: 'user' | 'assistant'; content: string }[] {
-  return messages.slice(-MAX_HISTORY).map((m) => ({
-    role: m.role,
-    content: m.content,
-  }));
+  return messages
+    .filter((m) => m.content.length <= EVI_MESSAGE_MAX_CHARS)
+    .slice(-MAX_HISTORY)
+    .map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
 }
 
 function deriveState(response: EViParseResponse): EViState {
@@ -242,6 +245,19 @@ export function useEVi(locale: 'vi' | 'en' = 'vi', active = true): UseEViReturn 
 
   // ── sendMessage ──
   const sendMessage = useCallback(async (text: string, source: 'text' | 'voice' = 'text'): Promise<void> => {
+    const isEn = localeRef.current === 'en';
+    // Guard oversized input before touching history so subsequent turns stay valid (#243)
+    if (text.length > EVI_MESSAGE_MAX_CHARS) {
+      const limitMsg: ChatMessage = {
+        role: 'assistant',
+        content: isEn
+          ? `Messages are limited to ${EVI_MESSAGE_MAX_CHARS} characters. Please shorten your message and try again.`
+          : `Tin nhắn tối đa ${EVI_MESSAGE_MAX_CHARS} ký tự. Vui lòng rút gọn nội dung rồi gửi lại nhé.`,
+      };
+      setMessages([...messagesRef.current, limitMsg]);
+      return;
+    }
+
     const userMsg: ChatMessage = { role: 'user', content: text };
     const updatedMessages = [...messagesRef.current, userMsg];
 
@@ -315,14 +331,29 @@ export function useEVi(locale: 'vi' | 'en' = 'vi', active = true): UseEViReturn 
       }
 
       if (!lastRes.ok) {
-        let friendlyMessage = 'Xin lỗi, đã có lỗi xảy ra. Vui lòng thử lại.';
-        try {
-          const errorJson = await lastRes.json();
-          if (errorJson.displayMessage) {
-            friendlyMessage = errorJson.displayMessage;
-          }
-        } catch {
-          // Response wasn't JSON — use default message
+        let friendlyMessage = isEn
+          ? 'Sorry, something went wrong. Please try again.'
+          : 'Xin lỗi, đã có lỗi xảy ra. Vui lòng thử lại.';
+        const errorJson = await lastRes.json().catch(() => null);
+        if (lastRes.status === 429) {
+          const headerRetry = Number(lastRes.headers.get('Retry-After'));
+          const bodyRetry = typeof errorJson?.retryAfter === 'number' && Number.isFinite(errorJson.retryAfter)
+            ? errorJson.retryAfter
+            : NaN;
+          const retrySec = Number.isFinite(bodyRetry) && bodyRetry > 0
+            ? Math.ceil(bodyRetry)
+            : (Number.isFinite(headerRetry) && headerRetry > 0 ? Math.ceil(headerRetry) : null);
+          friendlyMessage = retrySec !== null
+            ? (isEn
+                ? `Too many requests. Please try again in ${retrySec} seconds.`
+                : `Bạn đang gửi yêu cầu quá nhanh. Vui lòng thử lại sau ${retrySec} giây.`)
+            : (isEn
+                ? 'Too many requests. Please try again in a moment.'
+                : 'Bạn đang gửi yêu cầu quá nhanh. Vui lòng thử lại sau ít phút.');
+        } else if (!isEn && typeof errorJson?.displayMessage === 'string' && errorJson.displayMessage.trim()) {
+          friendlyMessage = errorJson.displayMessage;
+        } else if (isEn && typeof errorJson?.displayMessageEn === 'string' && errorJson.displayMessageEn.trim()) {
+          friendlyMessage = errorJson.displayMessageEn;
         }
         const errorMsg: ChatMessage = {
           role: 'assistant',
@@ -335,41 +366,124 @@ export function useEVi(locale: 'vi' | 'en' = 'vi', active = true): UseEViReturn 
 
       let response: EViParseResponse = await lastRes.json();
 
-      // Handle station search — fetch nearby stations from dedicated API
-      if (response.isStationSearch && userLocationRef.current) {
-        try {
-          const stationRes = await fetch('/api/stations/nearby', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              latitude: userLocationRef.current.lat,
-              longitude: userLocationRef.current.lng,
-              radiusKm: 5,
-              vehicleId: lastResponseRef.current?.tripParams?.vehicleId ?? null,
-              currentBattery: lastResponseRef.current?.tripParams?.currentBattery ?? null,
-            }),
-          });
+      // Handle station search — forward parsed radius/power filters and always end loading (#240, #241)
+      if (response.isStationSearch) {
+        const radiusKm = response.stationSearchParams?.radiusKm ?? 5;
+        const minPowerKw = response.stationSearchParams?.minPowerKw ?? null;
+        let loc = userLocationRef.current;
 
-          if (stationRes.ok) {
-            const stationData = await stationRes.json();
-            const stations: readonly NearbyStationInfo[] = (stationData.stations ?? []).map(
-              (s: Record<string, unknown>) => ({
-                name: (s.station as Record<string, unknown>)?.name ?? '',
-                distanceKm: s.distanceKm as number,
-                maxPowerKw: (s.station as Record<string, unknown>)?.maxPowerKw ?? 0,
-                connectorTypes: (s.station as Record<string, unknown>)?.connectorTypes ?? [],
-                provider: (s.station as Record<string, unknown>)?.provider ?? '',
-                isCompatible: s.isCompatible as boolean,
-                estimatedChargeTimeMin: (s.estimatedChargeTimeMin as number) ?? null,
-                chargingStatus: (s.station as Record<string, unknown>)?.chargingStatus ?? null,
-                latitude: (s.station as Record<string, unknown>)?.latitude as number,
-                longitude: (s.station as Record<string, unknown>)?.longitude as number,
-              }),
-            );
-            response = { ...response, nearbyStations: stations };
+        if (!loc && typeof navigator !== 'undefined' && navigator.geolocation) {
+          try {
+            let denied = false;
+            try {
+              const perm = await navigator.permissions?.query({ name: 'geolocation' });
+              if (perm?.state === 'denied') denied = true;
+            } catch {
+              // permissions API unsupported
+            }
+            if (!denied) {
+              const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+                navigator.geolocation.getCurrentPosition(resolve, reject, {
+                  enableHighAccuracy: false,
+                  timeout: 4_000,
+                  maximumAge: 300_000,
+                });
+              });
+              loc = { lat: pos.coords.latitude, lng: pos.coords.longitude, address: '' };
+              setUserLocation(loc);
+            }
+          } catch {
+            loc = null;
           }
-        } catch {
-          // Station fetch failed — show response without station data
+        }
+
+        if (!loc) {
+          response = {
+            ...response,
+            nearbyStations: [],
+            followUpQuestion: null,
+            displayMessage: isEn
+              ? 'Could not access your current location. Enable location access or switch to the Stations tab to search by address.'
+              : 'Không thể lấy vị trí hiện tại của bạn. Vui lòng bật quyền định vị hoặc chuyển sang tab Trạm sạc để tìm theo địa chỉ.',
+          };
+        } else {
+          try {
+            const stationRes = await fetch('/api/stations/nearby', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                latitude: loc.lat,
+                longitude: loc.lng,
+                radiusKm,
+                ...(minPowerKw != null ? { minPowerKw } : {}),
+                vehicleId: lastResponseRef.current?.tripParams?.vehicleId ?? null,
+                currentBattery: lastResponseRef.current?.tripParams?.currentBattery ?? null,
+              }),
+            });
+
+            if (!stationRes.ok) {
+              const stationErrorMsg: ChatMessage = {
+                role: 'assistant',
+                content: isEn
+                  ? 'Could not load nearby stations right now. Please try again or open the Stations tab.'
+                  : 'Không thể tải danh sách trạm sạc lúc này. Vui lòng thử lại sau hoặc mở tab Trạm sạc.',
+              };
+              setMessages([...updatedMessages, stationErrorMsg]);
+              setState('error');
+              return;
+            }
+
+            const stationData = await stationRes.json();
+            const mapped: readonly NearbyStationInfo[] = (stationData.stations ?? []).map(
+              (s: Record<string, unknown>) => {
+                const st = (s.station as Record<string, unknown>) ?? {};
+                const lat = st.latitude as number;
+                const lng = st.longitude as number;
+                return {
+                  id: typeof st.id === 'string' ? st.id : `${lat}-${lng}`,
+                  name: (st.name as string) ?? '',
+                  address: typeof st.address === 'string' ? st.address : undefined,
+                  distanceKm: s.distanceKm as number,
+                  maxPowerKw: (st.maxPowerKw as number) ?? 0,
+                  connectorTypes: (st.connectorTypes as readonly string[]) ?? [],
+                  provider: (st.provider as string) ?? '',
+                  isCompatible: s.isCompatible as boolean,
+                  estimatedChargeTimeMin: (s.estimatedChargeTimeMin as number) ?? null,
+                  chargingStatus: (st.chargingStatus as string) ?? null,
+                  latitude: lat,
+                  longitude: lng,
+                };
+              },
+            );
+            const filtered = mapped.filter(
+              (s) => s.distanceKm <= radiusKm && (minPowerKw == null || s.maxPowerKw >= minPowerKw),
+            );
+            const powerLabelVi = minPowerKw ? ` (từ ${minPowerKw} kW)` : '';
+            const powerLabelEn = minPowerKw ? ` (${minPowerKw}+ kW)` : '';
+            const summary = filtered.length > 0
+              ? (isEn
+                  ? `Found ${filtered.length} matching charging station${filtered.length === 1 ? '' : 's'} within ${radiusKm} km${powerLabelEn}:`
+                  : `Tìm thấy ${filtered.length} trạm sạc phù hợp trong bán kính ${radiusKm} km${powerLabelVi}:`)
+              : (isEn
+                  ? `No charging stations found within ${radiusKm} km${powerLabelEn}. Try a wider radius or a lower power filter.`
+                  : `Không tìm thấy trạm sạc nào trong bán kính ${radiusKm} km${minPowerKw ? ` đạt từ ${minPowerKw} kW trở lên` : ''}. Bạn thử mở rộng bán kính hoặc giảm mức công suất nhé.`);
+            response = {
+              ...response,
+              nearbyStations: filtered,
+              followUpQuestion: null,
+              displayMessage: summary,
+            };
+          } catch {
+            const stationErrorMsg: ChatMessage = {
+              role: 'assistant',
+              content: isEn
+                ? 'Could not load nearby stations right now. Please try again or open the Stations tab.'
+                : 'Không thể tải danh sách trạm sạc lúc này. Vui lòng thử lại sau hoặc mở tab Trạm sạc.',
+            };
+            setMessages([...updatedMessages, stationErrorMsg]);
+            setState('error');
+            return;
+          }
         }
       }
 
@@ -400,7 +514,9 @@ export function useEVi(locale: 'vi' | 'en' = 'vi', active = true): UseEViReturn 
     } catch {
       const errorMsg: ChatMessage = {
         role: 'assistant',
-        content: 'Không thể kết nối mạng. Vui lòng kiểm tra kết nối và thử lại.',
+        content: isEn
+          ? 'Unable to reach the network. Please check your connection and try again.'
+          : 'Không thể kết nối mạng. Vui lòng kiểm tra kết nối và thử lại.',
       };
       setMessages([...updatedMessages, errorMsg]);
       setState('error');

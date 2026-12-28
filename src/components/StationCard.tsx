@@ -38,12 +38,24 @@ export default function StationCard({ station }: StationCardProps) {
       stationId,
       latitude: station.latitude,
       longitude: station.longitude,
+      station: {
+        id: station.id ?? stationId,
+        name: station.name,
+        address: station.address,
+        maxPowerKw: station.maxPowerKw,
+        connectorTypes: station.connectorTypes,
+        provider: station.provider,
+        chargingStatus: station.chargingStatus,
+        distanceKm: station.distanceKm,
+        isCompatible: station.isCompatible,
+        estimatedChargeTimeMin: station.estimatedChargeTimeMin,
+      },
     });
     // Analytics: a provider slug only — no station id, no coords, no name.
     try {
       trackStationTapped(station.provider);
     } catch { /* analytics never breaks the flow */ }
-  }, [station.latitude, station.longitude, station.provider]);
+  }, [station]);
 
   const statusColor = station.chargingStatus
     ? (STATUS_COLORS[station.chargingStatus] ?? 'text-[var(--color-text-secondary)]')

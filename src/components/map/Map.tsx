@@ -84,6 +84,8 @@ export default function Map({ tripPlan, waypoints, nearbyStations, userLocation,
   const overlaysRef = useRef<L.LayerGroup | null>(null);
   const nearbyLayerRef = useRef<L.LayerGroup | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeHighlightRef = useRef<StationHighlightPayload | null>(null);
+  const lastUserFlyKeyRef = useRef<string | null>(null);
   const nearbyMarkersRef = useRef<globalThis.Map<string, L.Marker>>(new globalThis.Map());
 
   // Initialize map
@@ -187,6 +189,7 @@ export default function Map({ tripPlan, waypoints, nearbyStations, userLocation,
   const highlightStation = useCallback((payload: StationHighlightPayload) => {
     const map = mapInstanceRef.current;
     if (!map) return;
+    activeHighlightRef.current = payload;
 
     // Clear previous highlight timer
     if (highlightTimerRef.current) {
@@ -200,9 +203,10 @@ export default function Map({ tripPlan, waypoints, nearbyStations, userLocation,
     nearbyMarkersRef.current.forEach((marker, id) => {
       const el = marker.getElement();
       if (!el) return;
-      if (id === payload.stationId) {
+      if (id === payload.stationId || id === `${payload.latitude}-${payload.longitude}`) {
         el.style.opacity = '1';
         el.style.animation = 'station-pulse 1.5s ease-in-out infinite';
+        marker.openPopup();
       } else {
         el.style.opacity = '0.3';
         el.style.animation = '';
@@ -211,6 +215,7 @@ export default function Map({ tripPlan, waypoints, nearbyStations, userLocation,
 
     // Auto-clear after 8 seconds
     highlightTimerRef.current = setTimeout(() => {
+      activeHighlightRef.current = null;
       nearbyMarkersRef.current.forEach((marker) => {
         const el = marker.getElement();
         if (!el) return;
@@ -222,6 +227,7 @@ export default function Map({ tripPlan, waypoints, nearbyStations, userLocation,
 
   // Clear highlight on map background click
   const clearHighlight = useCallback(() => {
+    activeHighlightRef.current = null;
     if (highlightTimerRef.current) {
       clearTimeout(highlightTimerRef.current);
       highlightTimerRef.current = null;
@@ -298,8 +304,12 @@ export default function Map({ tripPlan, waypoints, nearbyStations, userLocation,
       });
       nearbyLayer.addLayer(userDot);
 
-      // Fly to user location
-      map.flyTo([userLocation.lat, userLocation.lng], 14, { duration: 1 });
+      // Only fly to user location when coords actually change and no station highlight is active (#242)
+      const userKey = `${userLocation.lat},${userLocation.lng}`;
+      if (!activeHighlightRef.current && lastUserFlyKeyRef.current !== userKey) {
+        lastUserFlyKeyRef.current = userKey;
+        map.flyTo([userLocation.lat, userLocation.lng], 14, { duration: 1 });
+      }
     }
 
     // Smart station markers with visual encoding
@@ -362,6 +372,23 @@ export default function Map({ tripPlan, waypoints, nearbyStations, userLocation,
       nearbyLayer.addLayer(marker);
       nearbyMarkersRef.current.set(`${station.latitude}-${station.longitude}`, marker);
     });
+
+    if (activeHighlightRef.current) {
+      const target = activeHighlightRef.current;
+      const targetKey = `${target.latitude}-${target.longitude}`;
+      nearbyMarkersRef.current.forEach((marker, id) => {
+        const el = marker.getElement();
+        if (!el) return;
+        if (id === target.stationId || id === targetKey) {
+          el.style.opacity = '1';
+          el.style.animation = 'station-pulse 1.5s ease-in-out infinite';
+          marker.openPopup();
+        } else {
+          el.style.opacity = '0.3';
+          el.style.animation = '';
+        }
+      });
+    }
   }, [nearbyStations, userLocation, handleAskEVi, highlightStation]);
 
   return <div ref={mapRef} className="w-full h-full" />;

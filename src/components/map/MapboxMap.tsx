@@ -30,6 +30,7 @@ import {
   escapeHtml,
 } from '@/lib/geo/map-utils';
 import { isUsableMapboxToken } from '@/lib/map/mapbox-token';
+import { onStationHighlight, type StationHighlightPayload } from '@/lib/events/station-events';
 import type { NearbyStationMarker } from './Map';
 
 export interface WaypointMarkerData {
@@ -515,23 +516,53 @@ function TripOverlay({
 function NearbyOverlay({
   nearbyStations,
   userLocation,
+  pendingHighlight,
+  onHighlightConsumed,
 }: {
   readonly nearbyStations: readonly NearbyStationMarker[];
   readonly userLocation?: { lat: number; lng: number } | null;
+  readonly pendingHighlight: StationHighlightPayload | null;
+  readonly onHighlightConsumed: () => void;
 }) {
   const { t } = useLocale();
   const { current: mapRef } = useMap();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const lastUserFlyKeyRef = useRef<string | null>(null);
+  const lastFlownHighlightKeyRef = useRef<string | null>(null);
   const selected = nearbyStations.find((s) => s.id === selectedId) ?? null;
 
-  // Fly to the user, mirroring the Leaflet map's locate behaviour.
-  // Depend on the numbers: page.tsx builds a new userLocation object every render.
+  // Fly to the user only when coordinates change and no highlight is pending (#242).
   const userLat = userLocation?.lat;
   const userLng = userLocation?.lng;
   useEffect(() => {
     if (!mapRef || userLat == null || userLng == null) return;
+    const userKey = `${userLat},${userLng}`;
+    if (pendingHighlight || lastUserFlyKeyRef.current === userKey) return;
+    lastUserFlyKeyRef.current = userKey;
     mapRef.flyTo({ center: [userLng, userLat], zoom: 14, duration: 1000 });
-  }, [mapRef, userLat, userLng]);
+  }, [mapRef, userLat, userLng, pendingHighlight]);
+
+  useEffect(() => {
+    if (!pendingHighlight) {
+      lastFlownHighlightKeyRef.current = null;
+      return;
+    }
+    const highlightKey = `${pendingHighlight.stationId}|${pendingHighlight.latitude}|${pendingHighlight.longitude}`;
+    if (mapRef && lastFlownHighlightKeyRef.current !== highlightKey) {
+      lastFlownHighlightKeyRef.current = highlightKey;
+      mapRef.flyTo({ center: [pendingHighlight.longitude, pendingHighlight.latitude], zoom: 16, duration: 1000 });
+    }
+    const match = nearbyStations.find(
+      (s) =>
+        s.id === pendingHighlight.stationId ||
+        (s.latitude === pendingHighlight.latitude && s.longitude === pendingHighlight.longitude),
+    );
+    if (match) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSelectedId(match.id);
+      onHighlightConsumed();
+    }
+  }, [mapRef, pendingHighlight, nearbyStations, onHighlightConsumed]);
 
   return (
     <>
@@ -629,6 +660,14 @@ export default function MapboxMap({ tripPlan, waypoints, precautionaryStopIntera
     : null;
   const internalStopInteractions = usePrecautionaryStopInteractions(tripPlanResetKey);
   const stopInteractions = precautionaryStopInteractions ?? internalStopInteractions;
+  const [pendingHighlight, setPendingHighlight] = useState<StationHighlightPayload | null>(null);
+  const handleHighlightConsumed = useCallback(() => setPendingHighlight(null), []);
+
+  useEffect(() => {
+    return onStationHighlight((payload) => {
+      setPendingHighlight(payload);
+    });
+  }, []);
 
   if (!mapboxToken) {
     return (
@@ -656,8 +695,13 @@ export default function MapboxMap({ tripPlan, waypoints, precautionaryStopIntera
           stopInteractions={stopInteractions}
         />
       )}
-      {nearbyStations && nearbyStations.length > 0 && (
-        <NearbyOverlay nearbyStations={nearbyStations} userLocation={userLocation} />
+      {((nearbyStations && nearbyStations.length > 0) || pendingHighlight) && (
+        <NearbyOverlay
+          nearbyStations={nearbyStations ?? []}
+          userLocation={userLocation}
+          pendingHighlight={pendingHighlight}
+          onHighlightConsumed={handleHighlightConsumed}
+        />
       )}
     </MapGL>
   );

@@ -305,4 +305,21 @@ describe('useSpeechInput', () => {
     expect(result.current.error).toBeNull();
     expect(result.current.transcript).toBe('');
   });
+
+  it('clears transcript cleanly via clearTranscript (#239)', () => {
+    mockIsWhisperSupported.mockReturnValue(true);
+    let whisperCallbacks: { onTranscript: (t: string, f: boolean) => void } | null = null;
+    mockCreateWhisper.mockImplementation((cb: { onTranscript: (t: string, f: boolean) => void }) => {
+      whisperCallbacks = cb;
+      return makeMockEngine('whisper');
+    });
+
+    const { result } = renderHook(() => useSpeechInput());
+    act(() => { result.current.startListening(); });
+    act(() => { whisperCallbacks!.onTranscript('Đi Đà Lạt với VF5', true); });
+    expect(result.current.transcript).toBe('Đi Đà Lạt với VF5');
+
+    act(() => { result.current.clearTranscript(); });
+    expect(result.current.transcript).toBe('');
+  });
 });

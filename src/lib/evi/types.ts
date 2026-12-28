@@ -33,12 +33,14 @@ export type MinimaxTripExtractionResult = z.infer<typeof MinimaxTripExtraction>;
 
 /** Cap for place/vehicle strings the client echoes back as context. Real Nominatim display names stay well under this. */
 export const EVI_CONTEXT_MAX_CHARS = 300;
+/** Cap for user chat messages accepted by /api/evi/parse. */
+export const EVI_MESSAGE_MAX_CHARS = 500;
 
 export const EViParseRequest = z.object({
-  message: z.string().min(1).max(500),
+  message: z.string().min(1).max(EVI_MESSAGE_MAX_CHARS),
   history: z.array(z.object({
     role: z.enum(['user', 'assistant']),
-    content: z.string().max(500),
+    content: z.string().max(EVI_MESSAGE_MAX_CHARS),
   })).max(10).default([]),
   userLocation: z.object({
     lat: z.number().min(-90).max(90),
@@ -84,7 +86,9 @@ export interface EViTripParams {
 
 // ── Nearby Station Info ──
 export interface NearbyStationInfo {
+  readonly id?: string;
   readonly name: string;
+  readonly address?: string;
   readonly distanceKm: number;
   readonly maxPowerKw: number;
   readonly connectorTypes: readonly string[];
@@ -109,6 +113,7 @@ export interface EViParseResponse {
   readonly displayMessage: string;
   readonly error: string | null;
   readonly nearbyStations: readonly NearbyStationInfo[] | null;
+  readonly stationSearchParams?: StationSearchParamsData;
 }
 
 // ── Chat Message (client-side conversation state) ──

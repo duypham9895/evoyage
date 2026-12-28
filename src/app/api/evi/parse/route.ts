@@ -102,11 +102,14 @@ export async function POST(request: NextRequest) {
     }));
   }
 
-  // Vehicle resolution + end-location geocoding are independent — run in parallel.
-  const [vehicleResolutionInitial, endPlaces] = await Promise.all([
+  // Vehicle resolution + location geocoding are independent — run in parallel.
+  const [vehicleResolutionInitial, endPlaces, startPlaces] = await Promise.all([
     resolveVehicle(extraction.vehicleBrand, extraction.vehicleModel),
     extraction.endLocation
       ? searchPlaces(extraction.endLocation).catch(() => [])
+      : Promise.resolve([]),
+    extraction.startLocation
+      ? searchPlaces(extraction.startLocation).catch(() => [])
       : Promise.resolve([]),
   ]);
 
@@ -133,36 +136,29 @@ export async function POST(request: NextRequest) {
   let startLng: number | null = null;
   let startSource: 'geolocation' | 'parsed' | null = null;
 
-  if (userLocation) {
+  if (extraction.startLocation) {
+    startSource = 'parsed';
+    // Explicit start location in the message wins over browser GPS (#238)
+    if (startPlaces.length > 0) {
+      startLat = startPlaces[0].lat;
+      startLng = startPlaces[0].lng;
+      startDisplay = startPlaces[0].displayName;
+    }
+  } else if (userLocation) {
     startLat = userLocation.lat;
     startLng = userLocation.lng;
     startSource = 'geolocation';
 
-    if (!startDisplay) {
-      try {
-        const reverseUrl = `https://nominatim.openstreetmap.org/reverse?lat=${userLocation.lat}&lon=${userLocation.lng}&format=json&accept-language=vi&zoom=16`;
-        const reverseRes = await fetch(reverseUrl, {
-          headers: { 'User-Agent': 'EVoyage/1.0 (https://evoyage.duypham.me)' },
-          signal: AbortSignal.timeout(REVERSE_GEOCODE_TIMEOUT_MS),
-        });
-        const reverseData = await reverseRes.json();
-        startDisplay = reverseData.display_name ?? null;
-      } catch {
-        // Reverse geocoding failed — continue without address
-      }
-    }
-  } else if (extraction.startLocation) {
-    startSource = 'parsed';
-    // Forward geocode the parsed start location
     try {
-      const startPlaces = await searchPlaces(extraction.startLocation);
-      if (startPlaces.length > 0) {
-        startLat = startPlaces[0].lat;
-        startLng = startPlaces[0].lng;
-        startDisplay = startPlaces[0].displayName;
-      }
+      const reverseUrl = `https://nominatim.openstreetmap.org/reverse?lat=${userLocation.lat}&lon=${userLocation.lng}&format=json&accept-language=vi&zoom=16`;
+      const reverseRes = await fetch(reverseUrl, {
+        headers: { 'User-Agent': 'EVoyage/1.0 (https://evoyage.duypham.me)' },
+        signal: AbortSignal.timeout(REVERSE_GEOCODE_TIMEOUT_MS),
+      });
+      const reverseData = await reverseRes.json();
+      startDisplay = reverseData.display_name ?? null;
     } catch {
-      // Geocoding failed — continue without coordinates
+      // Reverse geocoding failed — continue without address
     }
   }
 
@@ -264,6 +260,7 @@ function buildResponse(params: {
     displayMessage: params.displayMessage,
     error: null,
     nearbyStations: null,
+    stationSearchParams: params.stationSearchParams ?? null,
   };
 }
 

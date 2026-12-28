@@ -17,6 +17,7 @@ import { useDesktopSidebarTab } from '@/hooks/useDesktopSidebarTab';
 import { useUrlState, parseUrlState, buildSearchParams, type UrlTripState } from '@/hooks/useUrlState';
 import { applyAlternativeSelection, applySavedAltStops } from '@/lib/trip/alt-stop-selection';
 import { usePrecautionaryStopInteractions } from '@/hooks/usePrecautionaryStopInteractions';
+import { onStationHighlight } from '@/lib/events/station-events';
 import Header from '@/components/layout/Header';
 import ErrorBanner from '@/components/layout/ErrorBanner';
 import TripInput, { type RecentTripEntry } from '@/components/trip/TripInput';
@@ -401,7 +402,7 @@ function HomeContent() {
   }, []);
 
   // Desktop sidebar: tab switcher (eVi chat vs Plan Trip vs Stations)
-  const { activeTab: desktopSidebarTab, setTab: handleDesktopTabChange } = useDesktopSidebarTab();
+  const { activeTab: desktopSidebarTab, setTab: handleDesktopTabChange, isHydrated: desktopTabHydrated } = useDesktopSidebarTab();
 
   // Auto-trigger planning after eVi fills the form. A counter (not a boolean
   // flag) so the effect below can tell "a new request came in" from "the
@@ -432,12 +433,24 @@ function HomeContent() {
       preLoopDestinationRef.current = null;
       setIsLoopTrip(false);
     }
-    if (params.start) setStart(params.start);
-    if (params.startLat != null && params.startLng != null) {
+    if (params.start) {
+      setStart(params.start);
+      setStartCoords(
+        params.startLat != null && params.startLng != null
+          ? { lat: params.startLat, lng: params.startLng }
+          : null,
+      );
+    } else if (params.startLat != null && params.startLng != null) {
       setStartCoords({ lat: params.startLat, lng: params.startLng });
     }
-    if (params.end) setEnd(params.end);
-    if (params.endLat != null && params.endLng != null) {
+    if (params.end) {
+      setEnd(params.end);
+      setEndCoords(
+        params.endLat != null && params.endLng != null
+          ? { lat: params.endLat, lng: params.endLng }
+          : null,
+      );
+    } else if (params.endLat != null && params.endLng != null) {
       setEndCoords({ lat: params.endLat, lng: params.endLng });
     }
     if (params.vehicleData) {
@@ -622,10 +635,6 @@ function HomeContent() {
       setError(t('route_error_missing_vehicle'));
       return;
     }
-    if (activeMapMode === 'mapbox' && (!startCoords || !effectiveEndCoords)) {
-      setError(t('plan_disabled_select_locations'));
-      return;
-    }
     // Idempotent: ignore re-entry while a calc is in flight (defense in depth
     // — UI also locks inputs, but EVi or other entry points could still call).
     if (planAbortRef.current) return;
@@ -661,6 +670,45 @@ function HomeContent() {
     }, TRIP_CALC_ABORT_MS);
 
     try {
+      let resolvedStartCoords = startCoords;
+      if (!resolvedStartCoords && start.trim()) {
+        try {
+          const matches = await searchPlaces(start.trim(), controller.signal);
+          if (planAbortRef.current !== controller) return;
+          if (matches.length > 0) {
+            resolvedStartCoords = { lat: matches[0]!.lat, lng: matches[0]!.lng };
+            setStartCoords(resolvedStartCoords);
+          }
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        }
+      }
+
+      let resolvedEndCoords = isLoopTrip ? resolvedStartCoords : effectiveEndCoords;
+      if (!isLoopTrip && !resolvedEndCoords && effectiveEnd.trim()) {
+        try {
+          const matches = await searchPlaces(effectiveEnd.trim(), controller.signal);
+          if (planAbortRef.current !== controller) return;
+          if (matches.length > 0) {
+            resolvedEndCoords = { lat: matches[0]!.lat, lng: matches[0]!.lng };
+            setEndCoords(resolvedEndCoords);
+          }
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        }
+      } else if (isLoopTrip) {
+        resolvedEndCoords = resolvedStartCoords;
+      }
+
+      if (activeMapMode === 'mapbox' && (!resolvedStartCoords || !resolvedEndCoords)) {
+        clearPlanTimers();
+        planAbortRef.current = null;
+        setIsPlanning(false);
+        setIsSlowPlanning(false);
+        setError(t('plan_disabled_select_locations'));
+        return;
+      }
+
       const resolvedWaypoints: WaypointData[] = [];
       let waypointsUpdated = false;
       for (const wp of waypoints) {
@@ -703,10 +751,10 @@ function HomeContent() {
         body: JSON.stringify({
           start,
           end: effectiveEnd,
-          startLat: startCoords?.lat,
-          startLng: startCoords?.lng,
-          endLat: effectiveEndCoords?.lat,
-          endLng: effectiveEndCoords?.lng,
+          startLat: resolvedStartCoords?.lat,
+          startLng: resolvedStartCoords?.lng,
+          endLat: resolvedEndCoords?.lat,
+          endLng: resolvedEndCoords?.lng,
           vehicleId: selectedVehicle?.id ?? null,
           customVehicle: selectedVehicle ? null : customVehicle,
           currentBatteryPercent: currentBattery,
@@ -782,10 +830,10 @@ function HomeContent() {
       const snapshotState: UrlTripState = {
         start,
         end: effectiveEnd,
-        startLat: startCoords?.lat ?? null,
-        startLng: startCoords?.lng ?? null,
-        endLat: effectiveEndCoords?.lat ?? null,
-        endLng: effectiveEndCoords?.lng ?? null,
+        startLat: resolvedStartCoords?.lat ?? null,
+        startLng: resolvedStartCoords?.lng ?? null,
+        endLat: resolvedEndCoords?.lat ?? null,
+        endLng: resolvedEndCoords?.lng ?? null,
         waypoints: resolvedWaypoints,
         isLoopTrip,
         vehicleId: selectedVehicle?.id ?? null,
@@ -818,8 +866,8 @@ function HomeContent() {
         const recentTrip = {
           start,
           end: effectiveEnd,
-          startCoords,
-          endCoords: effectiveEndCoords,
+          startCoords: resolvedStartCoords,
+          endCoords: resolvedEndCoords,
           vehicleId: selectedVehicle?.id ?? null,
           vehicleName: selectedVehicle ? `${selectedVehicle.brand} ${selectedVehicle.model}` : null,
           timestamp: Date.now(),
@@ -838,8 +886,8 @@ function HomeContent() {
           const savedTrip = notebook.save({
             start,
             end: effectiveEnd,
-            startCoords: startCoords ?? undefined,
-            endCoords: effectiveEndCoords ?? undefined,
+            startCoords: resolvedStartCoords ?? undefined,
+            endCoords: resolvedEndCoords ?? undefined,
             waypoints: resolvedWaypoints
               .filter((wp) => wp.coords && wp.name.trim())
               .map((wp) => ({ lat: wp.coords!.lat, lng: wp.coords!.lng, name: wp.name })),
@@ -1177,6 +1225,46 @@ function HomeContent() {
     ? { lat: geo.latitude, lng: geo.longitude }
     : null;
 
+  // Show highlighted eVi station on map even before Stations tab opened, and uncover map on mobile (#242)
+  useEffect(() => {
+    return onStationHighlight((payload) => {
+      setIsEViOpen(false);
+      if (isMobile) {
+        setBottomSheetSnap({ point: 'peek', trigger: Date.now() });
+      }
+      if (!payload.station) return;
+      const meta = payload.station;
+      setNearbyStations((prev) => {
+        const exists = prev?.some(
+          (s) => s.id === payload.stationId || (s.latitude === payload.latitude && s.longitude === payload.longitude),
+        );
+        if (exists) return prev;
+        const marker: ChargingStationData & { distanceKm: number; isCompatible?: boolean; estimatedChargeTimeMin?: number | null } = {
+          id: meta.id ?? payload.stationId,
+          name: meta.name,
+          address: meta.address ?? '',
+          province: '',
+          latitude: payload.latitude,
+          longitude: payload.longitude,
+          chargerTypes: [],
+          connectorTypes: meta.connectorTypes ?? [],
+          portCount: 0,
+          maxPowerKw: meta.maxPowerKw,
+          stationType: 'public',
+          isVinFastOnly: meta.provider.toLowerCase() === 'vinfast',
+          operatingHours: null,
+          provider: meta.provider,
+          chargingStatus: meta.chargingStatus ?? null,
+          parkingFee: null,
+          distanceKm: meta.distanceKm ?? 0,
+          ...(meta.isCompatible != null ? { isCompatible: meta.isCompatible } : {}),
+          ...(meta.estimatedChargeTimeMin !== undefined ? { estimatedChargeTimeMin: meta.estimatedChargeTimeMin } : {}),
+        };
+        return prev ? [...prev, marker] : [marker];
+      });
+    });
+  }, [isMobile]);
+
   // Mobile: auto-request geolocation when Stations tab is active (300ms debounce)
   useEffect(() => {
     if (activeTab !== 'stations') return;
@@ -1481,7 +1569,13 @@ function HomeContent() {
             {/* eVi stays mounted (hidden) on other tabs so the chat survives tab switches, as on mobile.
                 Rendered after the active panel so the hidden chat never comes first in DOM order. */}
             <div role="tabpanel" id="desktop-tabpanel-evi" aria-labelledby="desktop-tab-evi" className={`${desktopSidebarTab === 'evi' ? 'flex' : 'hidden'} flex-col h-full -m-4`}>
-              <EVi onTripParsed={handleTripParsed} onPlanTrip={handleEViPlanTrip} onFindNearbyStations={handleFindNearbyStations} isPlanning={isPlanning} />
+              <EVi
+                onTripParsed={handleTripParsed}
+                onPlanTrip={handleEViPlanTrip}
+                onFindNearbyStations={handleFindNearbyStations}
+                isPlanning={isPlanning}
+                isActive={isClient && desktopTabHydrated && !isMobile && desktopSidebarTab === 'evi'}
+              />
             </div>
           </div>
         </aside>

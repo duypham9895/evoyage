@@ -14,6 +14,7 @@ export interface UseSpeechInputReturn {
   readonly error: SpeechError;
   readonly startListening: () => void;
   readonly stopListening: () => void;
+  readonly clearTranscript: () => void;
 }
 
 type EngineName = 'web-speech' | 'whisper';
@@ -181,5 +182,9 @@ export function useSpeechInput(locale: string = 'vi'): UseSpeechInputReturn {
     setIsListening(false);
   }, []);
 
-  return { isSupported, isListening, isProcessing, transcript, error, startListening, stopListening };
+  const clearTranscript = useCallback(() => {
+    setTranscript('');
+  }, []);
+
+  return { isSupported, isListening, isProcessing, transcript, error, startListening, stopListening, clearTranscript };
 }

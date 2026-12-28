@@ -54,6 +54,7 @@ vi.mock('@/lib/haptics', () => ({
 
 const mockStartListening = vi.fn();
 const mockStopListening = vi.fn();
+const mockClearTranscript = vi.fn();
 
 let mockSpeechReturn = {
   isSupported: false,
@@ -63,6 +64,7 @@ let mockSpeechReturn = {
   error: null as string | null,
   startListening: mockStartListening,
   stopListening: mockStopListening,
+  clearTranscript: mockClearTranscript,
 };
 
 vi.mock('@/hooks/useSpeechInput', () => ({
@@ -813,6 +815,36 @@ describe('EVi component', () => {
 
       expect(screen.queryByLabelText('Suggested follow-up questions')).not.toBeInTheDocument();
       expect(screen.queryByLabelText('Loading suggestions...')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Wave 5 regressions (#239, #243)', () => {
+    it('waits for Whisper processing to finish before sending voice transcript once (#239)', () => {
+      mockClearTranscript.mockClear();
+      setSpeechState({ isSupported: true, isListening: true, isProcessing: false, transcript: '' });
+      const { rerender } = render(<EVi onTripParsed={vi.fn()} />);
+
+      // User manually clicks stop while Whisper starts uploading (isProcessing becomes true)
+      setSpeechState({ isListening: false, isProcessing: true, transcript: '' });
+      rerender(<EVi onTripParsed={vi.fn()} />);
+      expect(mockSendMessage).not.toHaveBeenCalled();
+
+      // Whisper finishes uploading and emits transcript
+      setSpeechState({ isListening: false, isProcessing: false, transcript: 'Đi Đà Lạt với VF5' });
+      rerender(<EVi onTripParsed={vi.fn()} />);
+      expect(mockSendMessage).toHaveBeenCalledTimes(1);
+      expect(mockSendMessage).toHaveBeenCalledWith('Đi Đà Lạt với VF5', 'voice');
+      expect(mockClearTranscript).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows inline length warning, disables send, and preserves input when >500 chars (#243)', () => {
+      render(<EVi onTripParsed={vi.fn()} />);
+      const input = screen.getByPlaceholderText('E.g., Go to Da Lat, VF8, battery 85%');
+      fireEvent.change(input, { target: { value: 'a'.repeat(501) } });
+
+      expect(screen.getByRole('alert')).toHaveTextContent(/500/);
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      expect(input).toHaveValue('a'.repeat(501));
     });
   });
 });

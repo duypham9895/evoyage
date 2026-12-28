@@ -12,6 +12,7 @@ const NearbyRequest = z.object({
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
   radiusKm: z.number().min(1).max(50).default(5),
+  minPowerKw: z.number().min(0).max(1000).nullable().optional(),
   vehicleId: z.string().nullable().optional(),
   currentBattery: z.number().min(1).max(100).nullable().optional(),
 });
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { latitude, longitude, radiusKm, vehicleId, currentBattery } = parsed.data;
+  const { latitude, longitude, radiusKm, minPowerKw, vehicleId, currentBattery } = parsed.data;
 
   // Bounding box pre-filter (1° ≈ 80-111 km)
   const degBuffer = radiusKm / 80;
@@ -79,11 +80,14 @@ export async function POST(request: NextRequest) {
   })) as ChargingStationData[];
 
   // Find stations within radius, sorted by distance
-  const nearbyStations = findStationsNearPoint(
+  const withinRadius = findStationsNearPoint(
     { lat: latitude, lng: longitude },
     stations,
     radiusKm,
   );
+  const nearbyStations = minPowerKw != null && minPowerKw > 0
+    ? withinRadius.filter((s) => s.maxPowerKw >= minPowerKw)
+    : withinRadius;
 
   // Look up vehicle data if provided
   let vehicleData: { batteryCapacityKwh: number; dcMaxChargingPowerKw: number | null; brand: string } | null = null;
