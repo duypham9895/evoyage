@@ -1239,7 +1239,7 @@ export default function TripSummary({ tripPlan, isLoading, vehicleEfficiencyWhPe
                   onClick={() => stopInteractions.toggleExpanded(i)}
                   className="w-full py-1.5 text-center border-t border-[var(--color-surface-hover)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                   aria-expanded={isExpanded}
-                  aria-label={isExpanded ? 'Collapse details' : 'Expand details'}
+                  aria-label={t(isExpanded ? 'station_detail_collapse' : 'station_detail_expand')}
                 >
                   <span className="text-[10px] text-[var(--color-muted)]">
                     {isExpanded ? '▲' : '▼'}

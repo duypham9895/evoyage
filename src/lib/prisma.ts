@@ -42,7 +42,56 @@ export function stripSslParams(connectionString: string): string {
 // PoolConfig does not recognize that query param — it's silently dropped,
 // and pg-pool defaults `max` to 10. Cap it explicitly so a cold start can't
 // open more than the one connection Supabase's plan allows.
+// #142: When DATABASE_URL is unset (e.g. Preview deploys without DB scoping),
+// return a lazy proxy instead of letting pg dial 127.0.0.1:5432. Must not throw
+// at module import or `next build` breaks.
+const MISSING_DB_URL_ERROR = 'DATABASE_URL is not set';
+
+function createMissingEnvPrismaProxy(): PrismaClient {
+  const reject = () => Promise.reject(new Error(MISSING_DB_URL_ERROR));
+  const delegate = new Proxy({}, {
+    get(_target, prop) {
+      if (prop === 'then' || typeof prop === 'symbol') return undefined;
+      return reject;
+    },
+  });
+
+  return new Proxy({}, {
+    get(_target, prop) {
+      if (prop === 'then' || typeof prop === 'symbol') return undefined;
+      if (prop === '$disconnect') return async () => {};
+      if (prop === '$transaction') {
+        return (arg?: unknown) => {
+          // Drain already-rejected batch array items to avoid unhandled rejections (#142).
+          if (Array.isArray(arg)) {
+            for (const item of arg) {
+              Promise.resolve(item).catch(() => {});
+            }
+          }
+          return reject();
+        };
+      }
+      if (
+        prop === '$connect' ||
+        prop === '$queryRaw' ||
+        prop === '$executeRaw' ||
+        prop === '$queryRawUnsafe' ||
+        prop === '$executeRawUnsafe' ||
+        prop === '$extends' ||
+        prop === '$on' ||
+        prop === '$use'
+      ) {
+        return reject;
+      }
+      return delegate;
+    },
+  }) as unknown as PrismaClient;
+}
+
 export function createPrismaClient(connectionString = process.env.DATABASE_URL ?? ''): PrismaClient {
+  if (!connectionString.trim()) {
+    return createMissingEnvPrismaProxy();
+  }
   return new PrismaClient({
     adapter: new PrismaPg({
       connectionString: stripSslParams(connectionString),

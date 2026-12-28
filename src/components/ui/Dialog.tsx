@@ -36,9 +36,9 @@ export default function Dialog({
         <BaseDialog.Backdrop className="fixed inset-0 z-[950] bg-black/60" />
         <BaseDialog.Popup
           aria-modal="true"
-          className="fixed inset-0 z-[950] flex items-center justify-center p-4 outline-none"
+          className="fixed inset-0 z-[950] flex items-center justify-center p-4 outline-none pointer-events-none"
         >
-          <div className={`bg-[var(--color-surface)] rounded-xl p-6 max-w-sm w-full shadow-2xl ${surfaceClassName ?? ''}`}>
+          <div className={`pointer-events-auto bg-[var(--color-surface)] rounded-xl p-6 max-w-sm w-full shadow-2xl ${surfaceClassName ?? ''}`}>
             <BaseDialog.Title className={`text-lg font-bold font-[family-name:var(--font-heading)] mb-4 ${titleClassName ?? 'text-[var(--color-accent)]'}`}>
               {title}
             </BaseDialog.Title>

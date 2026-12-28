@@ -236,7 +236,7 @@ describe('plan page Wave 3B (#257, #258, #259, #263, #266, #267)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Calculate route' }));
 
     await screen.findByText(/~6h32m incl\. 32m charging/);
-    fireEvent.click(screen.getByRole('button', { name: 'Expand details' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show details' }));
     fireEvent.click(screen.getByRole('option', { name: /Đa R'Sác/ }));
 
     await waitFor(() => {

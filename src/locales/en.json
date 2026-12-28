@@ -623,5 +623,10 @@
   "nearby_showing_last_loaded_radius": "Showing last loaded results within {{radius}} km.",
   "feedback_rating_group_aria": "Rating",
   "feedback_rating_star_one_aria": "Rate 1 star",
-  "feedback_rating_star_many_aria": "Rate {{count}} stars"
+  "feedback_rating_star_many_aria": "Rate {{count}} stars",
+  "sheet_handle_aria_peek": "Trip panel handle, collapsed",
+  "sheet_handle_aria_half": "Trip panel handle, half expanded",
+  "sheet_handle_aria_full": "Trip panel handle, fully expanded",
+  "use_my_current_location": "Use my current location",
+  "meta_title_privacy": "Privacy Policy (Draft) · eVoyage"
 }

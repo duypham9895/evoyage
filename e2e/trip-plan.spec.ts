@@ -332,13 +332,13 @@ test.describe('F1: Trip Planning — Happy Path', () => {
     // Expand the stop card via its toggle button so the alternatives section is rendered
     const stopCard = page.locator('article').filter({ hasText: /Bảo Lộc/ }).first();
     await expect(stopCard).toBeVisible({ timeout: 10_000 });
-    const expandButton = stopCard.getByRole('button', { name: /Expand details/i });
+    const expandButton = stopCard.getByRole('button', { name: /Show details|Xem chi tiết/i });
     await expect(expandButton).toHaveAttribute('aria-expanded', 'false');
     const altOption = stopCard.getByRole('option', { name: /Đa R'Sác/ });
     await expect(altOption).toBeHidden();
 
     await expandButton.click();
-    await expect(stopCard.getByRole('button', { name: /Collapse details/i })).toHaveAttribute('aria-expanded', 'true');
+    await expect(stopCard.getByRole('button', { name: /Hide details|Ẩn chi tiết/i })).toHaveAttribute('aria-expanded', 'true');
 
     // Assert the alternatives list is visible (locale-key text in either lang)
     const altsHeader = stopCard.locator('text=/trạm dự phòng|backup stations/').first();

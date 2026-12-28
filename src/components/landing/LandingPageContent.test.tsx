@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import LandingPageContent from './LandingPageContent';
 import { AA_NORMAL_TEXT, contrastRatio, textColorToken, tokenHex } from '@/lib/__tests__/wcag-contrast';
 
@@ -78,5 +78,22 @@ describe('LandingPageContent', () => {
       .map((el) => ({ token: textColorToken(el.className), text: el.textContent?.trim().slice(0, 40) }))
       .filter(({ token }) => contrastRatio(tokenHex(token), tokenHex('landing-navy')) < AA_NORMAL_TEXT);
     expect(failing).toEqual([]);
+  });
+
+  it('makes the horizontal vehicle scroller keyboard-focusable on narrow viewports (#274)', () => {
+    const prevWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { value: 375, configurable: true });
+    try {
+      render(<LandingPageContent />);
+      const region = screen.getByRole('region', { name: /Xe điện được hỗ trợ/i });
+      expect(region).toHaveAttribute('tabindex', '0');
+
+      const scrollBy = vi.fn();
+      region.scrollBy = scrollBy;
+      fireEvent.keyDown(region, { key: 'ArrowRight' });
+      expect(scrollBy).toHaveBeenCalledWith({ left: 200, behavior: 'smooth' });
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: prevWidth, configurable: true });
+    }
   });
 });

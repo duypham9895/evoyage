@@ -254,6 +254,12 @@ export function LandingWrapper({ children }: { readonly children: ReactNode }) {
     if (stored) setLocale(stored);
   }, []);
 
+  // Keep <html lang> aligned with the active landing/privacy locale (#272).
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.lang = locale;
+  }, [locale]);
+
   const toggleLocale = useCallback(() => {
     setLocale((prev) => {
       const next = prev === 'vi' ? 'en' : 'vi';

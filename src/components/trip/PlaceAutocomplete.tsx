@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useId } from 'react';
+import { useLocale } from '@/lib/locale';
 import { searchPlaces, type NominatimResult } from '@/lib/geo/nominatim';
 
 interface PlaceAutocompleteProps {
@@ -37,6 +38,7 @@ export default function PlaceAutocomplete({
   showGpsButton = false,
   disabled = false,
 }: PlaceAutocompleteProps) {
+  const { t } = useLocale();
   const listboxId = useId();
   const inputId = useId();
   const [suggestions, setSuggestions] = useState<readonly NominatimResult[]>([]);
@@ -250,7 +252,7 @@ export default function PlaceAutocomplete({
             className={`absolute right-2 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center transition-colors rounded-lg ${
               gpsError ? 'text-[var(--color-danger)]' : 'text-[var(--color-muted)] hover:text-[var(--color-accent)]'
             }`}
-            aria-label="Use my current location"
+            aria-label={t('use_my_current_location')}
           >
             {isLocating ? (
               <div className="w-4 h-4 border-2 border-[var(--color-accent)] border-t-transparent rounded-full animate-spin" />

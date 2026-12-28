@@ -157,12 +157,14 @@ beforeEach(() => {
   state.updateManyCalls = [];
   state.deleteManyCalls = [];
   state.taggedRawCalls = [];
+  vi.stubEnv('DATABASE_URL', 'postgresql://u:p@127.0.0.1:5432/test');
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
   exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 

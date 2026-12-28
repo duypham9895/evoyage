@@ -1,6 +1,7 @@
 'use client';
 
 import { LandingNavbar, LandingWrapper, useLandingLocale } from '@/components/landing/LandingClient';
+import LandingTitleSync from '@/components/landing/LandingTitleSync';
 import { useT } from '@/components/landing/LandingPageContent';
 
 /**
@@ -134,6 +135,7 @@ function PrivacyContent() {
 export default function PrivacyPolicyContent() {
   return (
     <LandingWrapper>
+      <LandingTitleSync titleKey="meta_title_privacy" />
       <PrivacyContent />
     </LandingWrapper>
   );
