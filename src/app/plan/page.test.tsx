@@ -69,9 +69,59 @@ describe('plan page — /api/route failure handling', () => {
     fireEvent.click(calculate);
 
     await waitFor(() => {
-      expect(screen.getByText('Route calculation failed')).toBeInTheDocument();
+      expect(screen.getByText('Không thể tính lộ trình. Vui lòng thử lại.')).toBeInTheDocument();
     });
+    expect(document.body.textContent).not.toContain('Route calculation failed');
     expect(document.body.textContent).not.toContain('is not valid JSON');
+  }, 20000);
+
+  it('shows localized English fallback on non-JSON 502 error when locale is en (#270)', async () => {
+    localStorage.setItem('evoyage-locale', 'en');
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response('<html>Bad Gateway</html>', {
+        status: 502,
+        headers: { 'content-type': 'text/html' },
+      })),
+    ));
+
+    render(<PlanPage />);
+
+    const calculate = await screen.findByRole('button', { name: 'Calculate route' });
+    fireEvent.click(calculate);
+
+    await waitFor(() => {
+      expect(screen.getByText('Could not calculate the route. Please try again.')).toBeInTheDocument();
+    });
+    expect(document.body.textContent).not.toContain('Không thể tính lộ trình');
+  }, 20000);
+
+  it('surfaces retry-after rate-limit message in the active locale on HTTP 429 (#270)', async () => {
+    localStorage.setItem('evoyage-locale', 'en');
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify({
+        error: 'Bạn đang gửi yêu cầu quá nhanh. Vui lòng thử lại sau.',
+        error_en: 'Too many requests. Please try again later.',
+        retryAfter: 42,
+      }), {
+        status: 429,
+        headers: { 'content-type': 'application/json' },
+      })),
+    ));
+
+    const { unmount } = render(<PlanPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Calculate route' }));
+    await waitFor(() => {
+      expect(screen.getByText('Too many requests. Please try again in 42 seconds.')).toBeInTheDocument();
+    });
+    expect(document.body.textContent).not.toContain('Bạn đang gửi yêu cầu quá nhanh');
+    unmount();
+
+    localStorage.setItem('evoyage-locale', 'vi');
+    render(<PlanPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Tính lộ trình' }));
+    await waitFor(() => {
+      expect(screen.getByText('Bạn đang gửi yêu cầu quá nhanh. Vui lòng thử lại sau 42 giây.')).toBeInTheDocument();
+    });
   }, 20000);
 
   it('surfaces the API error message when the route API returns a JSON error body', async () => {

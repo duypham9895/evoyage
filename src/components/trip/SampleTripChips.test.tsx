@@ -139,6 +139,8 @@ describe('SampleTripChips', () => {
     expect(onPick).toHaveBeenCalledWith({
       start: 'Hà Nội',
       end: 'Hạ Long',
+      startCoords: { lat: 21.0285, lng: 105.8542 },
+      endCoords: { lat: 20.9599, lng: 107.0425 },
     });
   });
 
