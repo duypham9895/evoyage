@@ -11,8 +11,10 @@
     "scripts/aggregate-station-popularity.ts",
     "scripts/prune-stale-data.ts",
     "scripts/update-readme-stats.ts",
+    "scripts/check-data-freshness.ts",
     "scripts/__fixtures__/energy-prices/capture-fixtures.ts",
-    "src/lib/energy-prices/**/*.ts"
+    "src/lib/energy-prices/**/*.ts",
+    "src/lib/maintenance/data-freshness.ts"
   ],
   "exclude": ["node_modules"]
 }

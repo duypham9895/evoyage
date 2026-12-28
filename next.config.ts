@@ -6,6 +6,9 @@ import type { NextConfig } from "next";
 // here because they don't need per-request data.
 
 const nextConfig: NextConfig = {
+  // Hide the bottom-left <nextjs-portal> Dev Tools pill when Playwright runs
+  // `next dev` locally so it cannot intercept clicks on bottom controls (#276).
+  devIndicators: process.env.PLAYWRIGHT_TEST === '1' ? false : undefined,
   async redirects() {
     return [
       {
