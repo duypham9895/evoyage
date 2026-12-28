@@ -291,6 +291,37 @@ function titleClaimsRetailTariff(html: string): boolean {
   return articleTitles(html).some((t) => RETAIL_TARIFF_TITLE_RE.test(t));
 }
 
+type DecisionInspection =
+  | { readonly kind: 'ok'; readonly decision: EvnDecision }
+  | { readonly kind: 'future_date' }
+  | { readonly kind: 'missing_or_unrecognised' };
+
+function inspectEvnDecisionFromTitle(html: string, now: Date = new Date()): DecisionInspection {
+  let sawFutureDecision = false;
+  for (const title of articleTitles(html)) {
+    const match = DECISION_RE.exec(title);
+    if (!match) continue;
+    const [monthName, day, year] = match[2]
+      ? [match[2], match[3], match[4]]
+      : [match[6], match[5], match[7]];
+    const month = MONTHS[monthName.toLowerCase()];
+    if (month === undefined) continue;
+    const isoDate = toIsoDate(Number(year), month, Number(day), now);
+    if (isoDate !== null) {
+      return { kind: 'ok', decision: { decisionNo: match[1], isoDate } };
+    }
+    const calendarDate = new Date(Date.UTC(Number(year), month - 1, Number(day)));
+    const isRealCalendarDate =
+      calendarDate.getUTCFullYear() === Number(year) &&
+      calendarDate.getUTCMonth() === month - 1 &&
+      calendarDate.getUTCDate() === Number(day);
+    if (isRealCalendarDate && calendarDate.getTime() > now.getTime() + MAX_DECISION_LEAD_DAYS * 86_400_000) {
+      sawFutureDecision = true;
+    }
+  }
+  return sawFutureDecision ? { kind: 'future_date' } : { kind: 'missing_or_unrecognised' };
+}
+
 /**
  * Decision number + date from the article's `<title>` / `og:title` only.
  *
@@ -305,19 +336,8 @@ export function parseEvnDecisionFromTitle(
   html: string,
   now: Date = new Date(),
 ): EvnDecision | null {
-  for (const title of articleTitles(html)) {
-    const match = DECISION_RE.exec(title);
-    if (!match) continue;
-    const [monthName, day, year] = match[2]
-      ? [match[2], match[3], match[4]]
-      : [match[6], match[5], match[7]];
-    const month = MONTHS[monthName.toLowerCase()];
-    if (month === undefined) continue;
-    const isoDate = toIsoDate(Number(year), month, Number(day), now);
-    if (isoDate === null) continue;
-    return { decisionNo: match[1], isoDate };
-  }
-  return null;
+  const inspection = inspectEvnDecisionFromTitle(html, now);
+  return inspection.kind === 'ok' ? inspection.decision : null;
 }
 
 const EVN_ORIGIN = 'https://en.evn.com.vn';
@@ -391,10 +411,13 @@ export function selectEvnResidentialArticle(
   const qualified: EvnResidentialArticle[] = [];
   const rejected: Array<{ url: string; reason: string }> = [];
   let newestDecision: EvnDecision | null = null;
+  let newestUnparseableResidential: { url: string; id: number } | null = null;
 
   for (const { url, html } of candidates) {
     const isResidentialPage = hasResidentialHeading(html);
-    const decision = parseEvnDecisionFromTitle(html, now);
+    const claimsRetailTariff = titleClaimsRetailTariff(html);
+    const decisionInspection = inspectEvnDecisionFromTitle(html, now);
+    const decision = decisionInspection.kind === 'ok' ? decisionInspection.decision : null;
 
     // Only a residential page can raise the newest-decision bar — but either
     // discriminator is enough to identify one. Requiring the heading alone made
@@ -403,9 +426,15 @@ export function selectEvnResidentialArticle(
     // tariff; requiring the title alone was how a reseller article could veto
     // the whole crawl. Either on its own is still a residential claim worth
     // failing loudly for, and no live non-residential article satisfies either.
-    if ((isResidentialPage || titleClaimsRetailTariff(html)) && decision) {
+    if ((isResidentialPage || claimsRetailTariff) && decision) {
       if (!newestDecision || decision.isoDate > newestDecision.isoDate) {
         newestDecision = decision;
+      }
+    } else if ((isResidentialPage || claimsRetailTariff) && decisionInspection.kind === 'missing_or_unrecognised') {
+      const id = articleId(url);
+      // Treat id 0 (no trailing numeric segment) as unverifiable so it cannot be shadowed.
+      if (!newestUnparseableResidential || id === 0 || (newestUnparseableResidential.id !== 0 && id > newestUnparseableResidential.id)) {
+        newestUnparseableResidential = { url, id };
       }
     }
 
@@ -413,7 +442,7 @@ export function selectEvnResidentialArticle(
       rejected.push({ url, reason: 'EVN parser: residential retail tariff heading not found' });
       continue;
     }
-    if (!titleClaimsRetailTariff(html)) {
+    if (!claimsRetailTariff) {
       rejected.push({ url, reason: 'title does not call this a retail electricity tariff' });
       continue;
     }
@@ -456,6 +485,21 @@ export function selectEvnResidentialArticle(
         `${newestDecision.decisionNo}/QD-BCT dated ${newestDecision.isoDate}; ` +
         `the newest that parsed is ${chosen.decisionNo}/QD-BCT dated ${chosen.effectiveAt} ` +
         `(${chosen.url}).${why}`,
+    );
+  }
+
+  // Note: EVN has reused an article id once (252), so id ordering cannot catch a
+  // newer unparseable article posted under a lower reused id.
+  if (
+    newestUnparseableResidential &&
+    (newestUnparseableResidential.id === 0 ||
+      articleId(chosen.url) === 0 ||
+      newestUnparseableResidential.id > articleId(chosen.url))
+  ) {
+    throw new Error(
+      `EVN discovery: residential tariff candidate ${newestUnparseableResidential.url} ` +
+        `names no parseable QD-BCT decision date in its title; refusing to fall back to ` +
+        `${chosen.decisionNo}/QD-BCT dated ${chosen.effectiveAt} (${chosen.url}).${why}`,
     );
   }
 
