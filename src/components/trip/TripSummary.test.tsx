@@ -488,6 +488,9 @@ describe('TripSummary — rank badge on primary stop', () => {
       />,
     );
 
+    // Expand the stop card so alternative options are exposed to assistive tech and users.
+    fireEvent.click(screen.getByRole('button', { name: 'Expand details' }));
+
     // Locale mock returns the key for untranslated strings, so the badge text is 'stations_best'.
     // Exactly one "best" badge — on the alternative row, none on the primary stop card.
     const bestLabels = screen.getAllByText('stations_best');
@@ -871,5 +874,37 @@ describe('TripSummary — information text contrast (WCAG 1.4.3, D5)', () => {
     const token = textColorToken(el.className);
     expect(token).toBe('text-secondary');
     expect(contrastRatio(tokenHex(token), tokenHex('surface'))).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
+  });
+});
+
+describe('TripSummary — collapsed stop alternatives accessibility (#279)', () => {
+  it('hides alternative options while collapsed and fires onSelectAlternativeStation after expanding', () => {
+    const onSelectAlternativeStation = vi.fn();
+    const altStation = makeRankedStation({ ...makeStation('alt-1'), name: "EverCharge - Đa R'Sác" });
+    const stop: TripPlan['chargingStops'][number] = {
+      ...makeChargingStop('VinFast - Bảo Lộc', 180, 22, 80, 32),
+      alternatives: [altStation],
+    };
+
+    render(
+      <TripSummary
+        tripPlan={makeTripPlan({ chargingStops: [stop], totalChargingTimeMin: 32 })}
+        isLoading={false}
+        onSelectAlternativeStation={onSelectAlternativeStation}
+      />,
+    );
+
+    const expandButton = screen.getByRole('button', { name: 'Expand details' });
+    expect(expandButton).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('option', { name: /Đa R'Sác/ })).not.toBeInTheDocument();
+
+    fireEvent.click(expandButton);
+
+    const collapseButton = screen.getByRole('button', { name: 'Collapse details' });
+    expect(collapseButton).toHaveAttribute('aria-expanded', 'true');
+    const altOption = screen.getByRole('option', { name: /Đa R'Sác/ });
+    expect(altOption).toBeVisible();
+    fireEvent.click(altOption);
+    expect(onSelectAlternativeStation).toHaveBeenCalledWith(0, altStation);
   });
 });

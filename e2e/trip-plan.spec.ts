@@ -51,9 +51,9 @@ test.describe('F1: Trip Planning — Happy Path', () => {
     // Verify route API was called
     await page.waitForResponse((resp) => resp.url().includes('/api/route') && resp.status() === 200);
 
-    // Verify charging stop info appears (station name from fixture)
-    const chargingInfo = page.locator('text=/Bảo Lộc|charging|32|150/').first();
-    await expect(chargingInfo).toBeVisible({ timeout: 10_000 });
+    // Verify trip summary and charging stop card from fixture (never match vehicle range "326km")
+    await expect(page.getByRole('heading', { name: /Trip summary|Tổng quan chuyến đi/i })).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('article').filter({ hasText: /Bảo Lộc/ }).first()).toBeVisible({ timeout: 10_000 });
 
     // Verify map is still rendered
     const mapContainer = page.locator('.mapboxgl-map, .leaflet-container');
@@ -124,7 +124,8 @@ test.describe('F1: Trip Planning — Happy Path', () => {
 
     await expect(page.getByText(/Still calculating|Vẫn đang tính/)).toBeVisible();
     releaseRoute();
-    await expect(page.locator('text=/Bảo Lộc|charging|32|150/').first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('heading', { name: /Trip summary|Tổng quan chuyến đi/i })).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('article').filter({ hasText: /Bảo Lộc/ }).first()).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText(/Calculation took longer|Tính lộ trình lâu hơn/)).toHaveCount(0);
   });
 
@@ -189,12 +190,10 @@ test.describe('F1: Trip Planning — Happy Path', () => {
   });
 
   test('does not submit Mapbox route requests for typed locations without coordinates', async ({ page, isMobile }) => {
-    await page.addInitScript(() => {
-      window.localStorage.setItem('evoyage-map-mode', 'mapbox');
-    });
-
     await page.goto('/plan');
-    await page.waitForLoadState('domcontentloaded');
+    await waitForAppReady(page);
+    const mapboxMounted = (await page.locator('.mapboxgl-map').count()) > 0;
+    test.skip(!mapboxMounted, 'App bundle has no usable NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN and is running in Leaflet fallback mode');
     await switchToTab(page, isMobile ? 'Route' : 'Plan Trip');
 
     const startInput = page.locator('[role="combobox"]').first();
@@ -218,6 +217,35 @@ test.describe('F1: Trip Planning — Happy Path', () => {
     );
     await expect(planButton).toBeDisabled();
     await expect(page.getByText(/Select both locations|Chọn cả hai địa điểm/)).toBeVisible();
+  });
+
+  test('enables route calculation for typed locations without coordinates in Leaflet OSM mode', async ({ page, isMobile }) => {
+    await page.goto('/plan');
+    await waitForAppReady(page);
+    const leafletMounted = (await page.locator('.leaflet-container').count()) > 0;
+    test.skip(!leafletMounted, 'App bundle has a usable NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN and is running in Mapbox mode');
+    await switchToTab(page, isMobile ? 'Route' : 'Plan Trip');
+
+    const startInput = page.locator('[role="combobox"]').first();
+    await startInput.fill('Ho Chi Minh City');
+
+    const endInput = page.locator('[role="combobox"]').nth(1);
+    await endInput.fill('Da Lat');
+
+    if (isMobile) {
+      await switchToTab(page, 'Vehicle');
+    }
+
+    await page.locator('button:has-text("VF 8")').first().click();
+
+    if (isMobile) {
+      await switchToTab(page, 'Route');
+    }
+
+    const planButton = page.locator(
+      'button:has-text("Calculate route"), button:has-text("Tính lộ trình"), button:has-text("Plan this trip"), button:has-text("Xem lịch trình")',
+    );
+    await expect(planButton).toBeEnabled();
   });
 
   test('replans saved vehicle trip after vehicle data is resolved', async ({ page }) => {
@@ -301,18 +329,27 @@ test.describe('F1: Trip Planning — Happy Path', () => {
 
     await page.waitForResponse((resp) => resp.url().includes('/api/route') && resp.status() === 200);
 
-    // Expand the stop card so the alternatives section is rendered
-    const stopHeader = page.locator('text=/Bảo Lộc/').first();
-    await expect(stopHeader).toBeVisible({ timeout: 10_000 });
-    await stopHeader.click();
+    // Expand the stop card via its toggle button so the alternatives section is rendered
+    const stopCard = page.locator('article').filter({ hasText: /Bảo Lộc/ }).first();
+    await expect(stopCard).toBeVisible({ timeout: 10_000 });
+    const expandButton = stopCard.getByRole('button', { name: /Expand details/i });
+    await expect(expandButton).toHaveAttribute('aria-expanded', 'false');
+    const altOption = stopCard.getByRole('option', { name: /Đa R'Sác/ });
+    await expect(altOption).toBeHidden();
+
+    await expandButton.click();
+    await expect(stopCard.getByRole('button', { name: /Collapse details/i })).toHaveAttribute('aria-expanded', 'true');
 
     // Assert the alternatives list is visible (locale-key text in either lang)
-    const altsHeader = page.locator('text=/trạm dự phòng|backup stations/').first();
+    const altsHeader = stopCard.locator('text=/trạm dự phòng|backup stations/').first();
     await expect(altsHeader).toBeVisible({ timeout: 5_000 });
 
-    // Assert the alternative station name is rendered
-    const altStationName = page.locator(`text=/Đa R'Sác/`).first();
-    await expect(altStationName).toBeVisible();
+    // Click the alternative station and confirm it becomes the selected primary station
+    await expect(altOption).toBeVisible();
+    await altOption.click();
+    const updatedStopCard = page.getByRole('article', { name: /Đa R'Sác/ });
+    await expect(updatedStopCard).toBeVisible();
+    await expect(updatedStopCard.getByRole('option', { name: /Bảo Lộc/ })).toBeVisible();
   });
 
   test('landing page renders and links to /plan', async ({ page }) => {
