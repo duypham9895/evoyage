@@ -98,6 +98,18 @@ describe('NotebookStore', () => {
       expect(store.list()).toHaveLength(2);
     });
 
+    it('keeps distinct custom vehicles separate on the same route within 5 min (#253)', () => {
+      const carOne = { brand: 'TestCar', model: 'One', batteryCapacityKwh: 64, officialRangeKm: 420 };
+      const carTwo = { brand: 'TestCar', model: 'Two', batteryCapacityKwh: 44, officialRangeKm: 300 };
+      const first = store.save({ ...SAMPLE, vehicleId: null, customVehicle: carOne });
+      const duplicate = store.save({ ...SAMPLE, vehicleId: null, customVehicle: carOne });
+      const second = store.save({ ...SAMPLE, vehicleId: null, customVehicle: carTwo });
+
+      expect(duplicate.id).toBe(first.id);
+      expect(second.id).not.toBe(first.id);
+      expect(store.list()).toHaveLength(2);
+    });
+
     it('saves a new entry when same tuple is older than 5 min', () => {
       vi.useFakeTimers();
       store.save(SAMPLE);

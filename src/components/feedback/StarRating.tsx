@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, type KeyboardEvent } from 'react';
+import { useLocale } from '@/lib/locale';
 
 interface StarRatingProps {
   readonly value: number | undefined;
@@ -14,6 +15,7 @@ interface StarRatingProps {
  * Click same star to deselect.
  */
 export default function StarRating({ value, onChange, size = 32 }: StarRatingProps) {
+  const { t } = useLocale();
   const [hovered, setHovered] = useState<number | null>(null);
 
   const handleClick = useCallback(
@@ -50,7 +52,7 @@ export default function StarRating({ value, onChange, size = 32 }: StarRatingPro
   const displayValue = hovered ?? value ?? 0;
 
   return (
-    <div className="flex items-center gap-2" role="radiogroup" aria-label="Đánh giá">
+    <div className="flex items-center gap-2" role="radiogroup" aria-label={t('feedback_rating_group_aria')}>
       {[1, 2, 3, 4, 5].map((star) => {
         const filled = star <= displayValue;
         return (
@@ -59,7 +61,7 @@ export default function StarRating({ value, onChange, size = 32 }: StarRatingPro
             type="button"
             role="radio"
             aria-checked={value === star}
-            aria-label={`Đánh giá ${star} sao`}
+            aria-label={t(star === 1 ? 'feedback_rating_star_one_aria' : 'feedback_rating_star_many_aria', { count: star })}
             tabIndex={star === (value ?? 1) ? 0 : -1}
             onClick={() => handleClick(star)}
             onKeyDown={(e) => handleKeyDown(e, star)}

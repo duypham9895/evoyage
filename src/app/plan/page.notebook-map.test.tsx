@@ -249,7 +249,9 @@ describe('plan page — notebook re-plan attribution', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Đã lưu' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Mở lại' }));
-    await waitFor(() => expect(screen.getAllByText('Vui lòng chọn xe.').length).toBeGreaterThan(0));
+    await waitFor(() =>
+      expect(screen.getAllByText(/Không tải được thông tin xe VinFast VF 8/).length).toBeGreaterThan(0),
+    );
     expect(routeCalls).toBe(0);
 
     const onPlanTrip = capturedEViProps.onPlanTrip as (params: unknown) => void;

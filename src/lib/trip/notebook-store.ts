@@ -111,10 +111,35 @@ function normalizeDismissedPrecautionaryStops(value: unknown): DismissedPrecauti
   });
 }
 
+function isSameCustomVehicle(
+  a: CustomVehicleInput | null,
+  b: CustomVehicleInput | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (
+    typeof a.brand !== 'string' ||
+    typeof b.brand !== 'string' ||
+    typeof a.model !== 'string' ||
+    typeof b.model !== 'string'
+  ) {
+    return false;
+  }
+  return (
+    a.brand.trim() === b.brand.trim() &&
+    a.model.trim() === b.model.trim() &&
+    a.batteryCapacityKwh === b.batteryCapacityKwh &&
+    a.officialRangeKm === b.officialRangeKm &&
+    (a.chargingTimeDC_10to80_min ?? null) === (b.chargingTimeDC_10to80_min ?? null) &&
+    (a.chargingPortType ?? null) === (b.chargingPortType ?? null)
+  );
+}
+
 function isSameTuple(a: SavedTripInput, b: SavedTrip): boolean {
   if (a.start !== b.start) return false;
   if (a.end !== b.end) return false;
   if (a.vehicleId !== b.vehicleId) return false;
+  if (!isSameCustomVehicle(a.customVehicle, b.customVehicle)) return false;
   if (a.departAt !== b.departAt) return false;
   if (a.waypoints.length !== b.waypoints.length) return false;
   for (let i = 0; i < a.waypoints.length; i++) {

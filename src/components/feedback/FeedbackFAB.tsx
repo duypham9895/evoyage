@@ -33,6 +33,7 @@ interface FeedbackFABProps {
   };
   /** Hide the button (modal and open-feedback event keep working). */
   readonly hidden?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
 }
 
 function clampY(y: number): number {
@@ -40,9 +41,13 @@ function clampY(y: number): number {
   return Math.max(48, Math.min(y, window.innerHeight - BUTTON_SIZE - 48));
 }
 
-export default function FeedbackFAB({ stationContext, hidden = false }: FeedbackFABProps) {
+export default function FeedbackFAB({ stationContext, hidden = false, onOpenChange }: FeedbackFABProps) {
   const { t } = useLocale();
   const [isOpen, setIsOpen] = useState(false);
+
+  useEffect(() => {
+    onOpenChange?.(isOpen);
+  }, [isOpen, onOpenChange]);
   const [showPulse, setShowPulse] = useState(false);
   const isMobile = useIsMobile();
   const breakpoint = isMobile ? 'mobile' : 'desktop' as const;
@@ -190,25 +195,42 @@ export default function FeedbackFAB({ stationContext, hidden = false }: Feedback
 
       const handlePointerUp = () => {
         cleanup();
-        if (isDraggingRef.current && currentPosRef.current) {
+        const didDrag = isDraggingRef.current;
+        if (didDrag && currentPosRef.current) {
           snapToEdge(currentPosRef.current.x, currentPosRef.current.y);
         } else {
           isDraggingRef.current = false;
         }
-        // Reset so next tap isn't blocked
-        wasDraggedRef.current = false;
-        setWasDragged(false);
+        // Keep wasDraggedRef true through the browser's follow-up click event
+        // after pointerup so dragging never opens the modal (#235).
+        if (didDrag) {
+          window.setTimeout(() => {
+            wasDraggedRef.current = false;
+            setWasDragged(false);
+          }, 250);
+        } else {
+          wasDraggedRef.current = false;
+          setWasDragged(false);
+        }
       };
 
       const handlePointerCancel = () => {
         cleanup();
-        if (isDraggingRef.current && currentPosRef.current) {
+        const didDrag = isDraggingRef.current;
+        if (didDrag && currentPosRef.current) {
           snapToEdge(currentPosRef.current.x, currentPosRef.current.y);
         }
         isDraggingRef.current = false;
         setIsDragging(false);
-        wasDraggedRef.current = false;
-        setWasDragged(false);
+        if (didDrag) {
+          window.setTimeout(() => {
+            wasDraggedRef.current = false;
+            setWasDragged(false);
+          }, 250);
+        } else {
+          wasDraggedRef.current = false;
+          setWasDragged(false);
+        }
       };
 
       el.addEventListener('pointermove', handlePointerMove);
@@ -219,7 +241,11 @@ export default function FeedbackFAB({ stationContext, hidden = false }: Feedback
   );
 
   const handleOpen = useCallback(() => {
-    if (wasDragged) return;
+    if (wasDraggedRef.current || wasDragged) {
+      wasDraggedRef.current = false;
+      setWasDragged(false);
+      return;
+    }
     setShowPulse(false);
     safeSetRaw('evoyage-feedback-seen', '1');
     setIsOpen(true);
@@ -253,8 +279,10 @@ export default function FeedbackFAB({ stationContext, hidden = false }: Feedback
 
   return (
     <>
-      {!hidden && (
+      {!hidden && !isOpen && (
       <button
+        type="button"
+        data-feedback-fab-trigger="true"
         onClick={handleOpen}
         onPointerDown={onPointerDown}
         aria-label={ariaLabel}

@@ -8,6 +8,8 @@ interface DialogProps {
   readonly onOpenChange: (open: boolean) => void;
   /** Rendered as the dialog's accessible name (an `<h2>`). */
   readonly title: ReactNode;
+  readonly titleClassName?: string;
+  readonly surfaceClassName?: string;
   readonly children: ReactNode;
 }
 
@@ -20,17 +22,24 @@ interface DialogProps {
  * Styled with existing DESIGN.md tokens: surface background, `rounded-xl`,
  * and the same `bg-black/60` scrim every hand-rolled modal already used.
  */
-export default function Dialog({ open, onOpenChange, title, children }: DialogProps) {
+export default function Dialog({
+  open,
+  onOpenChange,
+  title,
+  titleClassName,
+  surfaceClassName,
+  children,
+}: DialogProps) {
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange}>
       <BaseDialog.Portal>
-        <BaseDialog.Backdrop className="fixed inset-0 z-50 bg-black/60" />
+        <BaseDialog.Backdrop className="fixed inset-0 z-[950] bg-black/60" />
         <BaseDialog.Popup
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 outline-none"
+          className="fixed inset-0 z-[950] flex items-center justify-center p-4 outline-none"
         >
-          <div className="bg-[var(--color-surface)] rounded-xl p-6 max-w-sm w-full shadow-2xl">
-            <BaseDialog.Title className="text-lg font-bold font-[family-name:var(--font-heading)] text-[var(--color-accent)] mb-4">
+          <div className={`bg-[var(--color-surface)] rounded-xl p-6 max-w-sm w-full shadow-2xl ${surfaceClassName ?? ''}`}>
+            <BaseDialog.Title className={`text-lg font-bold font-[family-name:var(--font-heading)] mb-4 ${titleClassName ?? 'text-[var(--color-accent)]'}`}>
               {title}
             </BaseDialog.Title>
             {children}

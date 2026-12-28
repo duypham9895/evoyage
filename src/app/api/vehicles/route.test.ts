@@ -241,6 +241,16 @@ describe('GET /api/vehicles', () => {
       expect(data.vehicles[0].model).toBe('Dolphin');
     });
 
+    it('matches VF8 and VF 8 identically regardless of whitespace (#229)', async () => {
+      const compact = await (await GET(makeRequest('?q=VF8'))).json();
+      const spaced = await (await GET(makeRequest('?q=VF%208'))).json();
+
+      expect(compact.count).toBe(2);
+      expect(compact.vehicles.map((v: { id: string }) => v.id)).toEqual(
+        spaced.vehicles.map((v: { id: string }) => v.id),
+      );
+    });
+
     it('returns an empty list rather than an error when nothing matches', async () => {
       const res = await GET(makeRequest('?q=zzzznotacar'));
 

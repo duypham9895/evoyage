@@ -49,4 +49,20 @@ describe('E2E vehicles mock (e2e/helpers/app.ts)', () => {
     expect(body).not.toHaveProperty('vehicles');
     expect(body).toMatchObject({ id: 'vf8-plus', brand: 'VinFast', model: 'VF 8' });
   });
+
+  it('filters list queries using the shared vehicle matcher (#229)', async () => {
+    const vf8Compact = (await fulfilledBodyFor('http://localhost:3001/api/vehicles?q=VF8')) as {
+      vehicles: Array<{ id: string }>;
+    };
+    const vf8Spaced = (await fulfilledBodyFor('http://localhost:3001/api/vehicles?q=VF%208')) as {
+      vehicles: Array<{ id: string }>;
+    };
+    const empty = (await fulfilledBodyFor('http://localhost:3001/api/vehicles?q=zzzznotacar')) as {
+      vehicles: unknown[];
+    };
+
+    expect(vf8Compact.vehicles.length).toBeGreaterThan(0);
+    expect(vf8Compact.vehicles.map((v) => v.id)).toEqual(vf8Spaced.vehicles.map((v) => v.id));
+    expect(empty.vehicles).toEqual([]);
+  });
 });

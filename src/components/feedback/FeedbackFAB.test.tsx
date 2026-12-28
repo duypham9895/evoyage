@@ -74,18 +74,22 @@ describe('FeedbackFAB', () => {
     expect(screen.getByTestId('feedback-modal')).toBeDefined();
   });
 
-  // T25: Modal open passes disabled to hook
-  it('T25: modal open state is reflected in component', () => {
-    render(<FeedbackFAB />);
+  it('T25: hides floating button while modal is open and notifies onOpenChange (#235)', () => {
+    const onOpenChange = vi.fn();
+    render(<FeedbackFAB onOpenChange={onOpenChange} />);
     const button = screen.getByRole('button', { name: /feedback/i });
 
     // Open modal
     fireEvent.click(button);
     expect(screen.getByTestId('feedback-modal')).toBeDefined();
+    expect(screen.queryByRole('button', { name: /feedback/i })).toBeNull();
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
 
     // Close modal
     fireEvent.click(screen.getByText('Close'));
     expect(screen.queryByTestId('feedback-modal')).toBeNull();
+    expect(screen.getByRole('button', { name: /feedback/i })).toBeDefined();
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
   });
 
   // T26: aria-label is present
@@ -128,6 +132,20 @@ describe('FeedbackFAB', () => {
       window.dispatchEvent(new Event('evoyage:open-feedback'));
     });
     expect(screen.getByTestId('feedback-modal')).toBeDefined();
+  });
+
+  it('does not open modal when click fires immediately after a drag', () => {
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    render(<FeedbackFAB />);
+    const button = screen.getByRole('button', { name: /feedback/i });
+
+    fireEvent.pointerDown(button, { pointerId: 1, clientX: 200, clientY: 200 });
+    fireEvent.pointerMove(button, { pointerId: 1, clientX: 120, clientY: 200 });
+    fireEvent.pointerUp(button, { pointerId: 1, clientX: 120, clientY: 200 });
+    fireEvent.click(button);
+
+    expect(screen.queryByTestId('feedback-modal')).toBeNull();
   });
 
   // T29: dragging FAB to a Y that would cover MapLocateButton snaps it above
