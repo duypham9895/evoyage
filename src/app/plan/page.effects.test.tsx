@@ -265,8 +265,7 @@ describe('plan page — effects refactor characterization', () => {
       );
     }
 
-    // BUG(p2-sharing-flow): opening a shared /plan?… link restores the form but never plans the trip. Fixer: change it.fails -> it once fixed. See docs/bugs/2026-11-01-p2-sharing-flow.md
-    it.fails('auto-plans a shared link with start/end coords and a custom vehicle, without pressing Plan', async () => {
+    it('auto-plans a shared link with start/end coords and a custom vehicle, without pressing Plan', async () => {
       window.history.replaceState(
         null,
         '',
@@ -281,8 +280,7 @@ describe('plan page — effects refactor characterization', () => {
       expect(body.end).toBe('Vung Tau');
     }, 20000);
 
-    // BUG(p2-sharing-flow): a shared link with a preset vehicle (vid=…) never plans the trip after the vehicle fetch resolves. Fixer: change it.fails -> it once fixed. See docs/bugs/2026-11-01-p2-sharing-flow.md
-    it.fails('auto-plans a shared link with a preset vehicle id once the vehicle fetch resolves', async () => {
+    it('auto-plans a shared link with a preset vehicle id once the vehicle fetch resolves', async () => {
       const VEHICLE = {
         id: 'veh-1',
         brand: 'VinFast',
