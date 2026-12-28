@@ -514,18 +514,18 @@ describe('selectEvnResidentialArticle', () => {
     }
   });
 
-  // BUG(p1-energy-crawl-evn-tariff-restructure): a newer residential article whose title date DECISION_RE cannot parse raises nothing, so the repealed tariff is republished silently. EVN's two real titles already use two different date formats. Fixer: change it.fails -> it once fixed. See docs/bugs/2026-11-12-p1-energy-crawl-evn-tariff-restructure.md
-  it.fails('R3-1: throws when the newest decision article writes its date in an unknown format', () => {
+  // Regression (p1-energy-crawl-evn-tariff-restructure, #217): a newer residential article whose title date DECISION_RE cannot parse must fail loudly instead of republishing the repealed tariff.
+  it('R3-1: throws when the newest decision article writes its date in an unknown format', () => {
     const oddFormat = nextDecisionArticle(residential2892.html, (h) =>
       h.replace(/dated November 10, 2026/g, 'of November 10, 2026'),
     );
     expect(() =>
       selectEvnResidentialArticle([residential2892, oddFormat], NOW_2026_11_13),
-    ).toThrow();
+    ).toThrow(/600001/);
   });
 
-  // BUG(p1-energy-crawl-evn-tariff-restructure): a newer residential article whose title names no decision at all is rejected silently and the old article is republished. Fixer: change it.fails -> it once fixed. See docs/bugs/2026-11-12-p1-energy-crawl-evn-tariff-restructure.md
-  it.fails('R3-1: throws when the newest decision article names no decision in its title', () => {
+  // Regression (p1-energy-crawl-evn-tariff-restructure, #217): a newer residential article whose title names no decision at all must fail loudly instead of republishing the old tariff.
+  it('R3-1: throws when the newest decision article names no decision in its title', () => {
     const noDecision = {
       url: 'https://en.evn.com.vn/d/en-US/news/next-decision-60-28-600002',
       html: residential2892.html.replace(
@@ -535,7 +535,43 @@ describe('selectEvnResidentialArticle', () => {
     };
     expect(() =>
       selectEvnResidentialArticle([residential2892, noDecision], NOW_2026_11_13),
-    ).toThrow();
+    ).toThrow(/600002/);
+  });
+
+  it('R3-1: ignores an older unparseable residential article and still throws on unverifiable article ids or invalid calendar dates', () => {
+    const olderUnparseable = {
+      url: 'https://en.evn.com.vn/d/en-US/news/older-decision-60-28-100',
+      html: residential2892.html.replace(
+        /\(Decision No\. 2892\/QD-BCT dated October 31, 2026 issued by Ministry of Industry and Trade\)/g,
+        '',
+      ),
+    };
+    expect(selectEvnResidentialArticle([residential2892, olderUnparseable], NOW_2026_11_13).url).toBe(
+      residential2892.url,
+    );
+
+    const noNumericId = {
+      url: 'https://en.evn.com.vn/d/en-US/news/next-decision-no-id',
+      html: olderUnparseable.html,
+    };
+    expect(() =>
+      selectEvnResidentialArticle([residential2892, noNumericId], NOW_2026_11_13),
+    ).toThrow(/next-decision-no-id/);
+
+    const impossibleDate = nextDecisionArticle(residential2892.html, (h) =>
+      h.replace(/November 10, 2026/g, 'February 99, 2026'),
+    );
+    expect(() =>
+      selectEvnResidentialArticle([residential2892, impossibleDate], NOW_2026_11_13),
+    ).toThrow(/600001/);
+
+    const nonResNoDecision = {
+      url: 'https://en.evn.com.vn/d/en-US/news/other-60-28-700001',
+      html: '<html><head><title>EVN Annual Report</title></head><body><p>News.</p></body></html>',
+    };
+    expect(selectEvnResidentialArticle([residential2892, nonResNoDecision], NOW_2026_11_13).url).toBe(
+      residential2892.url,
+    );
   });
 
   it('rejects an article whose own title is not a retail electricity tariff', () => {
