@@ -53,6 +53,8 @@ const translations: Record<string, string> = {
   extra_stop_insufficient_margin_warning: 'Skipping this top-up leaves very low battery at the next stop.',
   station_backup_inline_one: '1 backup station available',
   station_backup_inline_many: '{{count}} backup stations available',
+  stations_detour: '+{{time}} min detour',
+  stations_total_time: '{{time}} min total',
   navigate: 'Navigate',
   open_in_google_maps: 'Open in Google Maps',
   disclaimer: 'Disclaimer text',
@@ -906,5 +908,41 @@ describe('TripSummary — collapsed stop alternatives accessibility (#279)', () 
     expect(altOption).toBeVisible();
     fireEvent.click(altOption);
     expect(onSelectAlternativeStation).toHaveBeenCalledWith(0, altStation);
+  });
+});
+
+describe('TripSummary — round-trip detour display matches total stop time (#264)', () => {
+  it('displays round-trip detour minutes without doubling detourDriveTimeSec', () => {
+    const primary: RankedStation = {
+      ...makeRankedStation({ ...makeStation('Bao Loc'), maxPowerKw: 150 }),
+      detourDriveTimeSec: 300,
+      estimatedChargeTimeMin: 38,
+      totalStopTimeMin: 43,
+    };
+    const alt: RankedStation = {
+      ...makeRankedStation({ ...makeStation('Da RSac'), maxPowerKw: 60 }),
+      detourDriveTimeSec: 360,
+      estimatedChargeTimeMin: 38,
+      totalStopTimeMin: 44,
+    };
+    render(
+      <TripSummary
+        tripPlan={makeTripPlan({
+          chargingStops: [{
+            selected: primary,
+            alternatives: [alt],
+            distanceAlongRouteKm: 180,
+            batteryPercentAtArrival: 22,
+            batteryPercentAfterCharge: 80,
+          }],
+          totalChargingTimeMin: 38,
+        })}
+        isLoading={false}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand details' }));
+    expect(screen.getByText('+5 min detour')).toBeInTheDocument();
+    expect(screen.getByText('+6m')).toBeInTheDocument();
   });
 });

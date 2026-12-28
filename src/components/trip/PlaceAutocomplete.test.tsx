@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import '@testing-library/jest-dom';
-import { render, screen, cleanup } from '@testing-library/react';
+import { useState } from 'react';
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import PlaceAutocomplete from './PlaceAutocomplete';
+import { searchPlaces } from '@/lib/geo/nominatim';
 import { AA_NORMAL_TEXT, contrastRatio, textColorToken, tokenHex } from '@/lib/__tests__/wcag-contrast';
 
 vi.mock('@/lib/geo/nominatim', () => ({
@@ -58,5 +60,79 @@ describe('PlaceAutocomplete accessibility', () => {
     const label = screen.getByText('Điểm đi');
     const fg = tokenHex(textColorToken(label.className));
     expect(contrastRatio(fg, tokenHex('surface'))).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
+  });
+});
+
+describe('PlaceAutocomplete clear-search and active descendant (#268, #269)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('stops loading and restores the GPS button when cleared before debounce fires (#268)', () => {
+    vi.useFakeTimers();
+    function Controlled() {
+      const [val, setVal] = useState('');
+      return (
+        <PlaceAutocomplete
+          value={val}
+          onChange={setVal}
+          onSelect={vi.fn()}
+          label="Điểm đi"
+          placeholder="VD: Thủ Thiêm, TP.HCM"
+          showGpsButton
+        />
+      );
+    }
+
+    render(<Controlled />);
+    const input = screen.getByRole('combobox', { name: 'Điểm đi' });
+    fireEvent.change(input, { target: { value: 'Da' } });
+    expect(screen.queryByRole('button', { name: 'Use my current location' })).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: '' } });
+    act(() => {
+      vi.advanceTimersByTime(1600);
+    });
+    expect(screen.getByRole('button', { name: 'Use my current location' })).toBeInTheDocument();
+  });
+
+  it('links combobox aria-activedescendant to the highlighted option on arrow keys and clears on Escape (#269)', async () => {
+    vi.useFakeTimers();
+    vi.mocked(searchPlaces).mockResolvedValueOnce([
+      { placeId: 1, displayName: 'Ho Chi Minh City, Vietnam', lat: 10.77, lng: 106.7, type: 'city' },
+      { placeId: 2, displayName: 'Da Lat, Lam Dong, Vietnam', lat: 11.94, lng: 108.45, type: 'city' },
+    ]);
+    function Controlled() {
+      const [val, setVal] = useState('');
+      return (
+        <PlaceAutocomplete
+          value={val}
+          onChange={setVal}
+          onSelect={vi.fn()}
+          label="Điểm đi"
+          placeholder="VD: Thủ Thiêm, TP.HCM"
+        />
+      );
+    }
+
+    render(<Controlled />);
+    const input = screen.getByRole('combobox', { name: 'Điểm đi' });
+    fireEvent.change(input, { target: { value: 'Ho Chi' } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(450);
+    });
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    const options = screen.getAllByRole('option');
+    expect(options[0].id).toBeTruthy();
+    expect(input).toHaveAttribute('aria-activedescendant', options[0].id);
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(input).toHaveAttribute('aria-activedescendant', options[1].id);
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(input).not.toHaveAttribute('aria-activedescendant');
   });
 });

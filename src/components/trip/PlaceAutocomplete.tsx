@@ -107,6 +107,7 @@ export default function PlaceAutocomplete({
     const handleClick = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsOpen(false);
+        setActiveIndex(-1);
       }
     };
     document.addEventListener('mousedown', handleClick);
@@ -131,6 +132,8 @@ export default function PlaceAutocomplete({
       if (query.trim().length < 2) {
         setSuggestions([]);
         setIsOpen(false);
+        setIsLoading(false);
+        setActiveIndex(-1);
         return;
       }
 
@@ -172,6 +175,7 @@ export default function PlaceAutocomplete({
       onSelect(result);
       setSuggestions([]);
       setIsOpen(false);
+      setActiveIndex(-1);
     },
     [onChange, onSelect],
   );
@@ -191,6 +195,7 @@ export default function PlaceAutocomplete({
         handleSelectSuggestion(suggestions[activeIndex]);
       } else if (e.key === 'Escape') {
         setIsOpen(false);
+        setActiveIndex(-1);
       }
     },
     [isOpen, suggestions, activeIndex, handleSelectSuggestion],
@@ -223,6 +228,11 @@ export default function PlaceAutocomplete({
           aria-expanded={isOpen}
           aria-autocomplete="list"
           aria-controls={listboxId}
+          aria-activedescendant={
+            isOpen && activeIndex >= 0 && activeIndex < suggestions.length
+              ? `${listboxId}-option-${activeIndex}`
+              : undefined
+          }
           disabled={disabled}
           aria-disabled={disabled}
           className="w-full px-3 py-3 bg-[var(--color-background)] border border-[var(--color-surface-hover)] rounded-xl text-sm focus:outline-none focus:border-[var(--color-accent)] transition-colors placeholder:text-[var(--color-muted)] disabled:opacity-60 disabled:cursor-not-allowed"
@@ -260,21 +270,23 @@ export default function PlaceAutocomplete({
       {isOpen && suggestions.length > 0 && (
         <ul id={listboxId} role="listbox" className={`absolute z-50 w-full bg-[var(--color-surface)] border border-[var(--color-surface-hover)] rounded-lg shadow-lg overflow-hidden max-h-[240px] sm:max-h-[200px] overflow-y-auto ${opensUpward ? 'bottom-full mb-1' : 'top-full mt-1'} sm:bottom-auto sm:top-full sm:mt-1 sm:mb-0`}>
           {suggestions.map((result, index) => (
-            <li key={result.placeId} role="option" aria-selected={index === activeIndex}>
-              <button
-                type="button"
-                onClick={() => handleSelectSuggestion(result)}
-                className={`w-full text-left px-3 py-3.5 text-sm transition-colors ${
-                  index === activeIndex
-                    ? 'bg-[var(--color-accent)]/20 text-[var(--color-accent)]'
-                    : 'hover:bg-[var(--color-surface-hover)] text-[var(--color-text)]'
-                }`}
-              >
-                <span className="block truncate" title={result.displayName}>{shortenName(result.displayName)}</span>
-                <span className="block text-xs text-[var(--color-text-secondary)] truncate" title={result.displayName}>
-                  {result.displayName}
-                </span>
-              </button>
+            <li
+              key={result.placeId}
+              id={`${listboxId}-option-${index}`}
+              role="option"
+              aria-selected={index === activeIndex}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => handleSelectSuggestion(result)}
+              className={`w-full text-left px-3 py-3.5 text-sm cursor-pointer transition-colors ${
+                index === activeIndex
+                  ? 'bg-[var(--color-accent)]/20 text-[var(--color-accent)]'
+                  : 'hover:bg-[var(--color-surface-hover)] text-[var(--color-text)]'
+              }`}
+            >
+              <span className="block truncate" title={result.displayName}>{shortenName(result.displayName)}</span>
+              <span className="block text-xs text-[var(--color-text-secondary)] truncate" title={result.displayName}>
+                {result.displayName}
+              </span>
             </li>
           ))}
         </ul>
