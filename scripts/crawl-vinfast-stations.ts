@@ -34,6 +34,7 @@ const prisma = createPrismaClient();
 
 const BATCH_SIZE = 1000;
 const MAX_ATTEMPTS = 3;
+const STALE_STATION_GRACE_DAYS = 3;
 
 function isInVietnam(lat: number, lng: number): boolean {
   return lat >= 8.0 && lat <= 23.5 && lng >= 102.0 && lng <= 110.0;
@@ -140,10 +141,10 @@ function buildStationData(s: VinfastLocatorRaw) {
     province: s.province_id || inferProvince(lat),
     latitude: lat,
     longitude: lng,
-    chargerTypes: JSON.stringify(['DC_150kW', 'AC_11kW']),
-    connectorTypes: JSON.stringify(['CCS2', 'Type2_AC']),
-    portCount: 4,
-    maxPowerKw: 150,
+    chargerTypes: '[]',
+    connectorTypes: '[]',
+    portCount: 0,
+    maxPowerKw: 0,
     stationType: s.access_type === 'Restricted' ? 'restricted' : 'public',
     isVinFastOnly: true,
     provider: 'VinFast',
@@ -248,7 +249,7 @@ async function bulkUpsertStations(
         -- "chargerTypes", "connectorTypes", "portCount" and "maxPowerKw" are
         -- deliberately NOT updated, for the same reason as "stationType" below:
         -- the CDN feed carries no power, port or connector data, so
-        -- buildStationData can only insert placeholders (150 kW / 4 ports).
+        -- buildStationData inserts unknown sentinels (0 / '[]').
         -- scripts/enrich-vinfast-detail.ts owns the real values; overwriting
         -- them here would wipe its output every day.
         -- See docs/bugs/2026-11-01-p2-station-data-integrity.md (Finding 1).
@@ -283,6 +284,7 @@ async function bulkUpsertStations(
 }
 
 async function main() {
+  const crawlStartedAt = new Date();
   console.log('=== VinFast Station Crawl ===\n');
 
   // Step 1: Fetch from VinFast
@@ -303,7 +305,7 @@ async function main() {
   });
   // The feed sends some out-of-region stations at a placeholder point in HCM
   // District 1; skip them rather than store a location hundreds of km wrong.
-  // Rows already in the DB are left as they are (retiring them is Finding 3).
+  // Existing placeholder rows fall out of seenOcmIds and are retired below.
   const { kept: valid, dropped: placeholderRows } = partitionPlaceholderCoordinates(inVietnam);
 
   // partitionOutOfService trusts charging_status to mark existing stations
@@ -358,6 +360,29 @@ async function main() {
   const { created, updated } = await bulkUpsertStations(toProcess, existingByOcmId, existingByEntityId);
   const markedOutOfService = await markExistingOutOfService(prisma, outOfServiceExistingIds, BATCH_SIZE);
 
+  // Retire VinFast rows absent from a plausible feed past the grace window so
+  // temporary CDN omissions do not mark active stations out of service.
+  const seenOcmIds = new Set(valid.map((s) => `vinfast-${s.store_id}`));
+  const absentExistingIds = existing
+    .filter((e) => !e.ocmId || !seenOcmIds.has(e.ocmId))
+    .map((e) => e.id);
+  const retiredCutoff = new Date(
+    crawlStartedAt.getTime() - STALE_STATION_GRACE_DAYS * 86_400_000,
+  );
+  let retiredAbsent = 0;
+  for (let i = 0; i < absentExistingIds.length; i += BATCH_SIZE) {
+    const { count } = await prisma.chargingStation.updateMany({
+      where: {
+        id: { in: absentExistingIds.slice(i, i + BATCH_SIZE) },
+        provider: 'VinFast',
+        scrapedAt: { lt: retiredCutoff },
+        OR: [{ chargingStatus: null }, { chargingStatus: { not: 'OUTOFSERVICE' } }],
+      },
+      data: { chargingStatus: 'OUTOFSERVICE' },
+    });
+    retiredAbsent += count;
+  }
+
   // Step 4: Sync entity_id → store_id mappings (bulk)
   console.log('\n[3/3] Syncing entity mappings...');
   const withIds = valid.filter((s) => s.entity_id && s.store_id);
@@ -390,6 +415,7 @@ async function main() {
   console.log(`  Updated: ${updated}`);
   console.log(`  Out of service in feed: ${skippedOutOfService}`);
   console.log(`  Marked out of service (existing): ${markedOutOfService}`);
+  console.log(`  Retired (absent from feed > ${STALE_STATION_GRACE_DAYS}d): ${retiredAbsent}`);
   console.log(`  Skipped (out of service, not in DB): ${skippedNew}`);
   console.log(`  Skipped (placeholder coordinates): ${placeholderRows.length}`);
   console.log(`  Mappings saved: ${mappingsSaved}`);

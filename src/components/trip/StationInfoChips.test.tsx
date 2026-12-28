@@ -144,4 +144,10 @@ describe('StationInfoChips', () => {
 
     expect(screen.getByText('8:00 - 22:00')).toBeInTheDocument();
   });
+
+  it('omits power and port chips when specs are 0 (unknown spec, #211)', () => {
+    render(<StationInfoChips station={{ ...baseStation, maxPowerKw: 0, portCount: 0, connectorTypes: [] }} />);
+    expect(screen.queryByText(/0\s*kW/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/0 ports/)).not.toBeInTheDocument();
+  });
 });

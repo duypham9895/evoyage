@@ -176,13 +176,15 @@ describe('crawl-vinfast-stations: harness sanity (passes today)', () => {
 });
 
 describe('crawl-vinfast-stations: charger specs', () => {
-  // BUG(p2-station-data-integrity): the feed carries no power data, yet every crawled station is stored as 150 kW / 4 ports. Fixer: change it.fails -> it once fixed. See docs/bugs/2026-11-01-p2-station-data-integrity.md
-  it.fails('does not store a fabricated 150 kW / 4-port spec for a station whose feed row has no power data', async () => {
+  // Regression (p2-station-data-integrity, #211): unenriched locator rows carry no power/port data, so insert unknown sentinels (0 / '[]') instead of fabricated 150 kW / 4 ports.
+  it('does not store a fabricated 150 kW / 4-port spec for a station whose feed row has no power data', async () => {
     await runCrawl([row('C.NQ0001', { name: 'Nhượng Quyền Bãi đỗ xe tư nhân' })]);
 
     const [stored] = stationUpsert().rows;
-    expect(stored.maxPowerKw).not.toBe(150);
-    expect(stored.portCount).not.toBe(4);
+    expect(stored.maxPowerKw).toBe(0);
+    expect(stored.portCount).toBe(0);
+    expect(stored.chargerTypes).toBe('[]');
+    expect(stored.connectorTypes).toBe('[]');
   });
 
   // Regression (p2-station-data-integrity Finding 1): ON CONFLICT used to assign EXCLUDED power/port/connector values, so each daily crawl wiped enriched specs.
@@ -243,8 +245,8 @@ describe('crawl-vinfast-stations: coordinate validation', () => {
 });
 
 describe('crawl-vinfast-stations: retiring stations that left the feed', () => {
-  // BUG(p2-station-data-integrity): a VinFast station that drops out of the feed is never retired and stays routable with its last status. Fixer: change it.fails -> it once fixed. See docs/bugs/2026-11-01-p2-station-data-integrity.md
-  it.fails('issues a retirement write for an existing VinFast station that is absent from a plausible feed', async () => {
+  // Regression (p2-station-data-integrity, #212): absent VinFast stations past the grace window are marked OUTOFSERVICE after the plausibility check passes.
+  it('issues a retirement write for an existing VinFast station that is absent from a plausible feed', async () => {
     await runCrawl(
       [row('C.HCM0001'), row('C.HCM0002')],
       [
@@ -254,16 +256,27 @@ describe('crawl-vinfast-stations: retiring stations that left the feed', () => {
       ],
     );
 
-    // Fix-agnostic: any DB write other than the two existing INSERT upserts
-    // that targets the ghost row by id/ocmId, or selects stale rows by
-    // scrapedAt, counts as a retirement step.
-    const otherRawWrites = state.rawCalls.filter((c) => !/^\s*INSERT INTO/.test(c.sql));
-    const writes = JSON.stringify([
-      state.updateManyCalls,
-      state.deleteManyCalls,
-      state.taggedRawCalls,
-      otherRawWrites,
-    ]);
-    expect(writes).toMatch(/db-ghost|vinfast-C\.KHO0092|scrapedAt/);
+    expect(state.updateManyCalls).toHaveLength(1);
+    const call = state.updateManyCalls[0] as {
+      where: { id: { in: string[] }; provider: string; scrapedAt: { lt: Date } };
+      data: { chargingStatus: string };
+    };
+    expect(call.where.id.in).toEqual(['db-ghost']);
+    expect(call.where.provider).toBe('VinFast');
+    expect(call.where.scrapedAt.lt).toBeInstanceOf(Date);
+    const ageMs = Date.now() - call.where.scrapedAt.lt.getTime();
+    expect(ageMs).toBeGreaterThanOrEqual(3 * 86_400_000 - 5_000);
+    expect(ageMs).toBeLessThanOrEqual(3 * 86_400_000 + 5_000);
+    expect(call.data).toEqual({ chargingStatus: 'OUTOFSERVICE' });
+  });
+
+  it('does not retire absent stations when the feed is empty or fails plausibility', async () => {
+    await expect(
+      runCrawl(
+        [],
+        [{ id: 'db-ghost', ocmId: 'vinfast-C.KHO0092', entityId: 'e-C.KHO0092' }],
+      ),
+    ).rejects.toThrow(/HARNESS: crawl exited non-zero/);
+    expect(state.updateManyCalls).toEqual([]);
   });
 });

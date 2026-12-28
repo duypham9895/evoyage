@@ -186,7 +186,7 @@ function StopMarker({
               {` | ~${'selected' in stop ? Math.round(stop.selected.estimatedChargeTimeMin) : stop.estimatedChargingTimeMin}min`}
             </p>
             <p style={{ fontSize: 11, margin: '4px 0 0', color: '#888' }}>
-              {station.maxPowerKw}kW | {station.connectorTypes.join(', ')} | {station.provider}
+              {[station.maxPowerKw > 0 ? `${station.maxPowerKw}kW` : '', station.connectorTypes.join(', '), station.provider].filter(Boolean).join(' | ')}
             </p>
             {isPrecautionary && (
               <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid #e5e7eb' }}>
@@ -338,7 +338,7 @@ function AlternativeMarker({
             <h3 style={{ fontWeight: 'bold', margin: '0 0 4px' }}>{escapeHtml(formatStationName(station.name))}</h3>
             <p style={{ fontSize: 12, margin: '0 0 4px', color: '#666' }}>{escapeHtml(station.address)}</p>
             <p style={{ fontSize: 11, margin: '0 0 4px', color: '#888' }}>
-              {station.maxPowerKw}kW | {station.connectorTypes.join(', ')} | {station.provider}
+              {[station.maxPowerKw > 0 ? `${station.maxPowerKw}kW` : '', station.connectorTypes.join(', '), station.provider].filter(Boolean).join(' | ')}
             </p>
             <p style={{ fontSize: 12, margin: 0 }}>
               <span style={{ color: '#FFAB40', fontWeight: 'bold' }}>
@@ -594,7 +594,7 @@ function NearbyOverlay({
             <h3 style={{ fontWeight: 'bold', margin: '0 0 4px' }}>{selected.name}</h3>
             <p style={{ fontSize: 12, margin: '0 0 4px', color: '#666' }}>{selected.address}</p>
             <p style={{ fontSize: 11, margin: 0, color: '#888' }}>
-              {selected.distanceKm.toFixed(1)} km | {selected.maxPowerKw}kW | {selected.provider}
+              {[`${selected.distanceKm.toFixed(1)} km`, selected.maxPowerKw > 0 ? `${selected.maxPowerKw}kW` : '', selected.provider].filter(Boolean).join(' | ')}
             </p>
             <a
               href={`https://www.google.com/maps/dir/?api=1&destination=${selected.latitude},${selected.longitude}`}

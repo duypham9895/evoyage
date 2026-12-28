@@ -79,4 +79,9 @@ describe('<StationCard />', () => {
       expect(contrastRatio(tokenHex(textColorToken(el.className)), bg)).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
     }
   });
+
+  it('omits power readout when maxPowerKw is 0 (unknown spec, #211)', () => {
+    render(<StationCard station={makeStation({ maxPowerKw: 0 })} />);
+    expect(screen.queryByText(/0\s*kW/)).not.toBeInTheDocument();
+  });
 });

@@ -19,6 +19,7 @@ import {
   stub,
   runStep,
   log,
+  WORKFLOW_STEP_TIMEOUT_MS,
 } from './helpers/workflow-step-runner';
 
 afterEach(cleanupWorkspaces);
@@ -81,7 +82,7 @@ function checkWorkspace(mode: string, env: Record<string, string> = {}) {
   return { dir, out };
 }
 
-describe.skipIf(!hasBash)('data-freshness.yml: the check step', () => {
+describe.skipIf(!hasBash)('data-freshness.yml: the check step', { timeout: WORKFLOW_STEP_TIMEOUT_MS }, () => {
   it('exits 0 and asks gh only for open PRs when everything is fresh', () => {
     const { dir, out } = checkWorkspace('healthy');
 
@@ -140,7 +141,7 @@ const REAL_CAUSES = [
   'energy prices last synced 10 days ago (2026-11-03)',
 ].join('\n');
 
-describe.skipIf(!hasBash)('data-freshness.yml: the alert step', () => {
+describe.skipIf(!hasBash)('data-freshness.yml: the alert step', { timeout: WORKFLOW_STEP_TIMEOUT_MS }, () => {
   it('creates an issue whose body carries every cause and the run URL', () => {
     const { out, body, calls } = alertWorkspace(`${REAL_CAUSES}\n`);
 

@@ -278,8 +278,10 @@ function StationCard({
       {/* Details row */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-text-secondary)]">
         <span>{station.provider}</span>
-        <span>{station.maxPowerKw} kW</span>
-        <span>{t('nearby_ports' as Parameters<typeof t>[0], { count: station.portCount })}</span>
+        {station.maxPowerKw > 0 && <span>{station.maxPowerKw} kW</span>}
+        {station.portCount > 0 && (
+          <span>{t('nearby_ports' as Parameters<typeof t>[0], { count: station.portCount })}</span>
+        )}
         <span className={statusColor}>
           {t(statusKey as Parameters<typeof t>[0])}
         </span>

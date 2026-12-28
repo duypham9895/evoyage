@@ -184,31 +184,31 @@ function QuickStats({
   const { t } = useLocale();
   const normalizedStatus = station.chargingStatus?.toUpperCase() ?? null;
   const statusKey = normalizedStatus && isStatusKey(normalizedStatus) ? normalizedStatus : null;
+  const quickMeta = [
+    station.maxPowerKw > 0 ? { key: 'power', node: <span className="font-semibold font-[family-name:var(--font-mono)] text-[var(--color-accent)]">{station.maxPowerKw} kW</span> } : null,
+    station.connectorTypes[0] ? { key: 'connector', node: <span className="text-[var(--color-text-secondary)]">{station.connectorTypes[0]}</span> } : null,
+    statusKey ? {
+      key: 'status',
+      node: (
+        <span className="inline-flex items-center gap-1">
+          <span className={`w-2 h-2 rounded-full ${STATUS_DOT_COLOR[statusKey]}`} aria-hidden="true" />
+          <span className={`${STATUS_TEXT_COLOR[statusKey]}`}>
+            {t(STATUS_LOCALE_KEY[statusKey] as Parameters<typeof t>[0])}
+          </span>
+        </span>
+      ),
+    } : null,
+  ].filter((item): item is { key: string; node: React.ReactElement } => item !== null);
 
   return (
     <div className="flex items-center justify-between mt-2">
       <div className="flex items-center gap-1.5 text-xs">
-        {/* Power */}
-        <span className="font-semibold font-[family-name:var(--font-mono)] text-[var(--color-accent)]">
-          {station.maxPowerKw} kW
-        </span>
-        <span className="text-[var(--color-muted)]">·</span>
-        {/* Connector */}
-        <span className="text-[var(--color-text-secondary)]">
-          {station.connectorTypes[0] ?? 'DC'}
-        </span>
-        {/* Status dot */}
-        {statusKey && (
-          <>
-            <span className="text-[var(--color-muted)]">·</span>
-            <span className="inline-flex items-center gap-1">
-              <span className={`w-2 h-2 rounded-full ${STATUS_DOT_COLOR[statusKey]}`} aria-hidden="true" />
-              <span className={`${STATUS_TEXT_COLOR[statusKey]}`}>
-                {t(STATUS_LOCALE_KEY[statusKey] as Parameters<typeof t>[0])}
-              </span>
-            </span>
-          </>
-        )}
+        {quickMeta.map((item, idx) => (
+          <span key={item.key} className="inline-flex items-center gap-1.5">
+            {idx > 0 && <span className="text-[var(--color-muted)]">·</span>}
+            {item.node}
+          </span>
+        ))}
       </div>
       {/* Navigate CTA */}
       <a
@@ -1128,7 +1128,9 @@ export default function TripSummary({ tripPlan, isLoading, vehicleEfficiencyWhPe
                           {t('stations_total_time', { time: String(Math.round(stop.selected.totalStopTimeMin)) })}
                         </span>
                       )}
-                      <span>{t('station_ports', { count: String(station.portCount) })}</span>
+                      {station.portCount > 0 && (
+                        <span>{t('station_ports', { count: String(station.portCount) })}</span>
+                      )}
                       {station.operatingHours !== null && (
                         <span>{station.operatingHours === '24/7' ? t('station_hours_24h') : station.operatingHours}</span>
                       )}
@@ -1213,9 +1215,11 @@ export default function TripSummary({ tripPlan, isLoading, vehicleEfficiencyWhPe
                                       +{detourMin}m
                                     </span>
                                   )}
-                                  <span className="text-[var(--color-text-secondary)] font-[family-name:var(--font-mono)] w-12 text-right">
-                                    {alt.station.maxPowerKw}kW
-                                  </span>
+                                  {alt.station.maxPowerKw > 0 && (
+                                    <span className="text-[var(--color-text-secondary)] font-[family-name:var(--font-mono)] w-12 text-right">
+                                      {alt.station.maxPowerKw}kW
+                                    </span>
+                                  )}
                                   <span className="text-[var(--color-text-secondary)] font-[family-name:var(--font-mono)] w-10 text-right">
                                     {Math.round(alt.estimatedChargeTimeMin)}m
                                   </span>
