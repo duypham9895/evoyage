@@ -964,6 +964,7 @@ export default function TripSummary({ tripPlan, isLoading, vehicleEfficiencyWhPe
                 <button
                   type="button"
                   onClick={() => stopInteractions.toggleExpanded(i)}
+                  aria-expanded={isExpanded}
                   className="w-full p-3 text-left focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface)] rounded-t-xl"
                 >
                   {/* Header: number + name + rank + distance */}
@@ -1111,9 +1112,8 @@ export default function TripSummary({ tripPlan, isLoading, vehicleEfficiencyWhPe
 
                 {/* Expanded section */}
                 <div
-                  className={`transition-all duration-200 ease-out ${
-                    isExpanded ? 'max-h-[2000px] opacity-100 overflow-y-auto' : 'max-h-0 opacity-0 overflow-hidden'
-                  }`}
+                  hidden={!isExpanded}
+                  className={isExpanded ? 'overflow-y-auto' : 'hidden'}
                 >
                   <div className="border-t border-[var(--color-surface-hover)] p-3 space-y-2">
                     {/* Detail stats: detour, total, ports, hours, parking */}
@@ -1233,7 +1233,8 @@ export default function TripSummary({ tripPlan, isLoading, vehicleEfficiencyWhPe
                 <button
                   type="button"
                   onClick={() => stopInteractions.toggleExpanded(i)}
-                  className="w-full py-1.5 text-center border-t border-[var(--color-surface-hover)]"
+                  className="w-full py-1.5 text-center border-t border-[var(--color-surface-hover)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
+                  aria-expanded={isExpanded}
                   aria-label={isExpanded ? 'Collapse details' : 'Expand details'}
                 >
                   <span className="text-[10px] text-[var(--color-muted)]">

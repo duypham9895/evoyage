@@ -8,7 +8,7 @@ test.describe('F10: URL State — Share Link Restoration', () => {
 
   test('restores trip state from URL parameters', async ({ page, isMobile }) => {
     // Step 2: Navigate to /plan with URL parameters
-    await page.goto('/plan?start=Ho+Chi+Minh+City&end=Da+Lat&startLat=10.7769&startLng=106.7009&endLat=11.9404&endLng=108.4583&vehicleId=vf8-plus');
+    await page.goto('/plan?start=Ho+Chi+Minh+City&end=Da+Lat&slat=10.7769&slng=106.7009&elat=11.9404&elng=108.4583&vid=vf8-plus');
     await waitForAppReady(page);
 
     // Switch to the route form tab to see inputs
@@ -23,20 +23,30 @@ test.describe('F10: URL State — Share Link Restoration', () => {
     const endInput = page.getByRole('combobox', { name: /^(Điểm đến|Destination)$/ });
     await expect(endInput).toHaveValue(/Da Lat|Đà Lạt/i, { timeout: 5_000 });
 
-    // Step 4: Verify vehicle loaded from URL
+    // Wait for useUrlState's 300ms debounce to rewrite normalized 6-decimal coordinates
+    await expect.poll(() => page.url()).toContain('slat=10.776900');
+    expect(page.url()).toContain('slng=106.700900');
+    expect(page.url()).toContain('elat=11.940400');
+    expect(page.url()).toContain('elng=108.458300');
+    expect(page.url()).toContain('vid=vf8-plus');
+
+    const planButton = page.locator(
+      'button:has-text("Calculate route"), button:has-text("Tính lộ trình"), button:has-text("Plan this trip"), button:has-text("Xem lịch trình")',
+    );
+    await expect(planButton).toBeEnabled({ timeout: 5_000 });
+
     // On mobile, vehicle info may be on Vehicle tab
     if (isMobile) {
       await switchToTab(page, 'Vehicle');
     }
-    const vehicleInfo = page.locator('text=/VF 8|VF8/').first();
-    await expect(vehicleInfo).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole('button', { name: /VF 8/, pressed: true }).first()).toBeVisible({ timeout: 5_000 });
   });
 
-  test('short URL redirect resolves correctly', async ({ page, browserName }) => {
+  test('short URL redirect resolves correctly', async ({ page, browserName, isMobile }) => {
     // WebKit doesn't support route.fulfill with redirect status codes
     // Use route.fulfill with 200 + meta refresh as a cross-browser alternative
     await page.route('**/s/aBcD1e2', (route) => {
-      const redirectUrl = '/plan?start=Ho+Chi+Minh+City&end=Da+Lat&vehicleId=vf8-plus';
+      const redirectUrl = '/plan?start=Ho+Chi+Minh+City&end=Da+Lat&slat=10.7769&slng=106.7009&elat=11.9404&elng=108.4583&vid=vf8-plus';
       if (browserName === 'webkit') {
         // Serve HTML that redirects via meta refresh + JS
         return route.fulfill({
@@ -54,8 +64,26 @@ test.describe('F10: URL State — Share Link Restoration', () => {
     // Navigate to short URL
     await page.goto('/s/aBcD1e2');
 
-    // Verify redirect happened (page should end up at /plan)
+    // Verify redirect happened and trip state was restored
     await page.waitForURL('**/plan**', { timeout: 10_000 });
-    expect(page.url()).toContain('/plan');
+    await waitForAppReady(page);
+    await switchToTab(page, isMobile ? 'Route' : 'Plan Trip');
+    const startInput = page.getByRole('combobox', { name: /^(Điểm đi|Starting point)$/ });
+    await expect(startInput).toHaveValue(/Ho Chi Minh/i, { timeout: 5_000 });
+    const endInput = page.getByRole('combobox', { name: /^(Điểm đến|Destination)$/ });
+    await expect(endInput).toHaveValue(/Da Lat/i, { timeout: 5_000 });
+    await expect.poll(() => page.url()).toContain('slat=10.776900');
+    expect(page.url()).toContain('slng=106.700900');
+    expect(page.url()).toContain('elat=11.940400');
+    expect(page.url()).toContain('elng=108.458300');
+    expect(page.url()).toContain('vid=vf8-plus');
+    const planButton = page.locator(
+      'button:has-text("Calculate route"), button:has-text("Tính lộ trình"), button:has-text("Plan this trip"), button:has-text("Xem lịch trình")',
+    );
+    await expect(planButton).toBeEnabled({ timeout: 5_000 });
+    if (isMobile) {
+      await switchToTab(page, 'Vehicle');
+    }
+    await expect(page.getByRole('button', { name: /VF 8/, pressed: true }).first()).toBeVisible({ timeout: 5_000 });
   });
 });

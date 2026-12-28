@@ -138,6 +138,8 @@ export default function BrandModelSelector({
               {models.map((v) => (
                 <button
                   key={v.id}
+                  type="button"
+                  aria-pressed={selectedVehicle?.id === v.id}
                   onClick={() => { hapticLight(); onSelect(v); }}
                   disabled={disabled}
                   className={`w-full text-left px-3 py-2.5 rounded-lg text-sm flex items-center justify-between transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
