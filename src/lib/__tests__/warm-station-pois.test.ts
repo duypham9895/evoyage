@@ -47,12 +47,14 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv('DATABASE_URL', 'postgresql://u:p@127.0.0.1:5432/test');
   findMany.mockResolvedValue([STATION]);
   upsert.mockResolvedValue({});
   disconnect.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef, useState, useCallback, type KeyboardEvent } from 'react';
 import {
   LandingNavbar,
   ScrollAnimator,
@@ -75,6 +76,47 @@ const VIETNAM_PROVINCE_COUNT = 34;
 function LandingContent() {
   const { locale, toggleLocale } = useLandingLocale();
   const t = useT();
+  const vehicleScrollerRef = useRef<HTMLDivElement>(null);
+  const [isVehicleRowScrollable, setIsVehicleRowScrollable] = useState(false);
+
+  useEffect(() => {
+    const el = vehicleScrollerRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const update = () => {
+      setIsVehicleRowScrollable(
+        el.clientWidth > 0 ? el.scrollWidth > el.clientWidth + 1 : window.innerWidth < 768,
+      );
+    };
+    update();
+    window.addEventListener('resize', update);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    observer?.observe(el);
+    return () => {
+      window.removeEventListener('resize', update);
+      observer?.disconnect();
+    };
+  }, []);
+
+  const handleVehicleRowKeyDown = useCallback((e: KeyboardEvent<HTMLDivElement>) => {
+    const el = vehicleScrollerRef.current;
+    if (!el) return;
+    const behavior: ScrollBehavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      ? 'auto'
+      : 'smooth';
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      el.scrollBy({ left: 200, behavior });
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      el.scrollBy({ left: -200, behavior });
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      el.scrollTo({ left: 0, behavior });
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      el.scrollTo({ left: el.scrollWidth, behavior });
+    }
+  }, []);
 
   const faqItems = [
     { question: t('landing_faq1_q'), answer: t('landing_faq1_a') },
@@ -238,8 +280,15 @@ function LandingContent() {
             </div>
           </ScrollAnimator>
 
-          {/* Horizontal scroll on mobile, grid on desktop */}
-          <div className="flex md:grid md:grid-cols-3 gap-4 overflow-x-auto pb-4 md:pb-0 snap-x snap-mandatory md:snap-none -mx-6 px-6 md:mx-0 md:px-0">
+          {/* Horizontal scroll on mobile, grid on desktop — keyboard-accessible on WebKit (#274) */}
+          <div
+            ref={vehicleScrollerRef}
+            tabIndex={isVehicleRowScrollable ? 0 : undefined}
+            role={isVehicleRowScrollable ? 'region' : undefined}
+            aria-label={isVehicleRowScrollable ? t('landing_models_title') : undefined}
+            onKeyDown={isVehicleRowScrollable ? handleVehicleRowKeyDown : undefined}
+            className="flex md:grid md:grid-cols-3 gap-4 overflow-x-auto pb-4 md:pb-0 snap-x snap-mandatory md:snap-none -mx-6 px-6 md:mx-0 md:px-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-2xl"
+          >
             {VINFAST_MODELS.map((car) => (
               <ScrollAnimator key={car.model} className="snap-start">
                 <div className="min-w-[180px] bg-[var(--color-surface)] rounded-2xl p-5 border border-[var(--color-surface-hover)] hover:border-[var(--color-surface-hover)] transition-all">

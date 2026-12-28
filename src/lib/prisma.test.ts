@@ -29,6 +29,17 @@ describe('createPrismaClient', () => {
     expect(client).toBeDefined();
     await client.$disconnect();
   });
+
+  it('returns a lazy guard when DATABASE_URL is empty without throwing at construction or calling PrismaPg (#142)', async () => {
+    vi.mocked(PrismaPg).mockClear();
+    const client = createPrismaClient('');
+    expect(PrismaPg).not.toHaveBeenCalled();
+    await expect(client.$disconnect()).resolves.toBeUndefined();
+    await expect(client.eVVehicle.findMany()).rejects.toThrow('DATABASE_URL is not set');
+    await expect(client.$queryRaw`SELECT 1`).rejects.toThrow('DATABASE_URL is not set');
+    await expect(client.$transaction([client.eVVehicle.findMany()])).rejects.toThrow('DATABASE_URL is not set');
+    await expect(createPrismaClient('   ').$connect()).rejects.toThrow('DATABASE_URL is not set');
+  });
 });
 
 // D1: Prisma 6's engine connected with TLS but did not verify the

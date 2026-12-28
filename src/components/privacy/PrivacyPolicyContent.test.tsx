@@ -66,6 +66,8 @@ describe('<PrivacyPolicyContent />', () => {
     const content = screen.getByTestId('privacy-content');
     expect(within(content).getByText(en.privacy_heading)).toBeInTheDocument();
     expect(within(content).getByText(en.privacy_abroad)).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe('en');
+    expect(document.title).toBe(en.meta_title_privacy);
   });
 
   it('the privacy-content test id sits on <main>, below the navbar (navbar logo is outside it)', () => {

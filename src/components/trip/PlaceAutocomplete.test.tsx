@@ -89,13 +89,13 @@ describe('PlaceAutocomplete clear-search and active descendant (#268, #269)', ()
     render(<Controlled />);
     const input = screen.getByRole('combobox', { name: 'Điểm đi' });
     fireEvent.change(input, { target: { value: 'Da' } });
-    expect(screen.queryByRole('button', { name: 'Use my current location' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'use_my_current_location' })).not.toBeInTheDocument();
 
     fireEvent.change(input, { target: { value: '' } });
     act(() => {
       vi.advanceTimersByTime(1600);
     });
-    expect(screen.getByRole('button', { name: 'Use my current location' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'use_my_current_location' })).toBeInTheDocument();
   });
 
   it('links combobox aria-activedescendant to the highlighted option on arrow keys and clears on Escape (#269)', async () => {

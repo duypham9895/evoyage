@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useMemo, useRef, useCallback } from 'react';
+import { useState, useMemo, useRef, useCallback, useId } from 'react';
 import { useLocale } from '@/lib/locale';
 import { hapticTick } from '@/lib/haptics';
+import Dialog from '@/components/ui/Dialog';
 import { calculateUsableRange, getRangeSafetyWarning } from '@/lib/routing/range-calculator';
 import {
   DEFAULT_RANGE_SAFETY_FACTOR,
@@ -49,6 +50,9 @@ export default function BatteryStatusPanel({
   disabled = false,
 }: BatteryStatusPanelProps) {
   const { t, tBi } = useLocale();
+  const idPrefix = useId();
+  const currentBatteryId = `${idPrefix}-current-battery`;
+  const minArrivalId = `${idPrefix}-min-arrival`;
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [pendingRSF, setPendingRSF] = useState<number | null>(null);
@@ -100,6 +104,11 @@ export default function BatteryStatusPanel({
     setPendingRSF(null);
   };
 
+  const cancelConfirmRSF = () => {
+    setShowConfirmDialog(false);
+    setPendingRSF(null);
+  };
+
   const getSliderLabelPosition = useCallback((value: number, min: number, max: number): string => {
     const pct = ((value - min) / (max - min)) * 100;
     // Offset to center the label over the thumb, accounting for thumb width
@@ -122,7 +131,7 @@ export default function BatteryStatusPanel({
       {/* Current battery slider */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <label className="text-xs text-[var(--color-text-secondary)]">
+          <label htmlFor={currentBatteryId} className="text-xs text-[var(--color-text-secondary)]">
             {t('current_battery_label')}
           </label>
           <span className="text-lg font-bold font-[family-name:var(--font-mono)] text-[var(--color-accent)]">
@@ -140,11 +149,13 @@ export default function BatteryStatusPanel({
           )}
           <input
             ref={sliderRef}
+            id={currentBatteryId}
             type="range"
             min={10}
             max={100}
             step={5}
             value={currentBattery}
+            aria-valuetext={`${currentBattery}%`}
             onChange={(e) => onCurrentBatteryChange(parseInt(e.target.value, 10))}
             onPointerDown={() => setIsDraggingSlider(true)}
             onPointerUp={() => setIsDraggingSlider(false)}
@@ -177,7 +188,7 @@ export default function BatteryStatusPanel({
       {/* Min arrival slider */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <label className="text-xs text-[var(--color-text-secondary)]">
+          <label htmlFor={minArrivalId} className="text-xs text-[var(--color-text-secondary)]">
             {t('min_arrival_battery')}
           </label>
           <span className="text-sm font-[family-name:var(--font-mono)] text-[var(--color-text-secondary)]">
@@ -185,11 +196,13 @@ export default function BatteryStatusPanel({
           </span>
         </div>
         <input
+          id={minArrivalId}
           type="range"
           min={5}
           max={30}
           step={5}
           value={minArrival}
+          aria-valuetext={`${minArrival}%`}
           onChange={(e) => onMinArrivalChange(parseInt(e.target.value, 10))}
           disabled={disabled}
           aria-disabled={disabled}
@@ -271,6 +284,8 @@ export default function BatteryStatusPanel({
               max={100}
               step={5}
               value={Math.round(rangeSafetyFactor * 100)}
+              aria-label={t('range_safety_factor')}
+              aria-valuetext={`${Math.round(rangeSafetyFactor * 100)}%`}
               onChange={(e) => handleRSFChange(parseInt(e.target.value, 10) / 100)}
               disabled={disabled}
               aria-disabled={disabled}
@@ -311,33 +326,36 @@ export default function BatteryStatusPanel({
         )}
       </div>
 
-      {/* Confirmation dialog for 95%+ RSF */}
-      {showConfirmDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="bg-[var(--color-surface)] rounded-xl p-6 max-w-sm w-full shadow-2xl border border-[var(--color-danger)]/30">
-            <h3 className="text-lg font-bold font-[family-name:var(--font-heading)] text-[var(--color-danger)] mb-3">
-              {t('confirm_high_risk_title')}
-            </h3>
-            <p className="text-sm text-[var(--color-foreground)] mb-4 leading-relaxed">
-              {t('confirm_high_risk_body', { percent: Math.round((pendingRSF ?? 0.95) * 100) })}
-            </p>
-            <div className="flex gap-2">
-              <button
-                onClick={resetRSF}
-                className="flex-1 px-4 py-2 text-sm bg-[var(--color-accent)] text-[var(--color-background)] rounded-lg font-semibold hover:opacity-90 transition-opacity"
-              >
-                {t('reset_to_80')}
-              </button>
-              <button
-                onClick={confirmRSF}
-                className="flex-1 px-4 py-2 text-sm border border-[var(--color-danger)] text-[var(--color-danger)] rounded-lg hover:bg-[var(--color-danger)]/10 transition-colors"
-              >
-                {t('understand_risk')}
-              </button>
-            </div>
-          </div>
+      {/* Confirmation dialog for 95%+ RSF — owned by Base UI Dialog (#225) */}
+      <Dialog
+        open={showConfirmDialog}
+        onOpenChange={(open) => {
+          if (!open) cancelConfirmRSF();
+        }}
+        title={t('confirm_high_risk_title')}
+        titleClassName="text-[var(--color-danger)]"
+        surfaceClassName="border border-[var(--color-danger)]/30"
+      >
+        <p className="text-sm text-[var(--color-foreground)] mb-4 leading-relaxed">
+          {t('confirm_high_risk_body', { percent: Math.round((pendingRSF ?? 0.95) * 100) })}
+        </p>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={resetRSF}
+            className="flex-1 px-4 py-2 text-sm bg-[var(--color-accent)] text-[var(--color-background)] rounded-lg font-semibold hover:opacity-90 transition-opacity"
+          >
+            {t('reset_to_80')}
+          </button>
+          <button
+            type="button"
+            onClick={confirmRSF}
+            className="flex-1 px-4 py-2 text-sm border border-[var(--color-danger)] text-[var(--color-danger)] rounded-lg hover:bg-[var(--color-danger)]/10 transition-colors"
+          >
+            {t('understand_risk')}
+          </button>
         </div>
-      )}
+      </Dialog>
     </div>
   );
 }

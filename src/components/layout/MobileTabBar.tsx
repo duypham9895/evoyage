@@ -5,6 +5,8 @@ import { hapticLight } from '@/lib/haptics';
 
 export type MobileTab = 'route' | 'vehicle' | 'battery' | 'stations' | 'notebook';
 
+export const MOBILE_TAB_ORDER: readonly MobileTab[] = ['route', 'vehicle', 'battery', 'stations', 'notebook'];
+
 interface MobileTabBarProps {
   readonly activeTab: MobileTab;
   readonly onTabChange: (tab: MobileTab) => void;

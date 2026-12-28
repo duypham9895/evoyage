@@ -43,6 +43,8 @@ const translations: Record<string, string> = {
   extra_stop_why_low_buffer: "You'd arrive at the next stop low on battery — extra cushion helps.",
   extra_stop_dismiss: 'Skip it',
   extra_stop_dismiss_confirm_title: 'Skip this top-up?',
+  station_detail_expand: 'Show details',
+  station_detail_collapse: 'Hide details',
   extra_stop_dismiss_confirm_body: 'Your route still works — just with a slimmer safety margin.',
   extra_stop_dismiss_confirm_action: 'Skip',
   extra_stop_dismiss_confirm_cancel: 'Keep',
@@ -491,7 +493,7 @@ describe('TripSummary — rank badge on primary stop', () => {
     );
 
     // Expand the stop card so alternative options are exposed to assistive tech and users.
-    fireEvent.click(screen.getByRole('button', { name: 'Expand details' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show details' }));
 
     // Locale mock returns the key for untranslated strings, so the badge text is 'stations_best'.
     // Exactly one "best" badge — on the alternative row, none on the primary stop card.
@@ -896,13 +898,13 @@ describe('TripSummary — collapsed stop alternatives accessibility (#279)', () 
       />,
     );
 
-    const expandButton = screen.getByRole('button', { name: 'Expand details' });
+    const expandButton = screen.getByRole('button', { name: 'Show details' });
     expect(expandButton).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('option', { name: /Đa R'Sác/ })).not.toBeInTheDocument();
 
     fireEvent.click(expandButton);
 
-    const collapseButton = screen.getByRole('button', { name: 'Collapse details' });
+    const collapseButton = screen.getByRole('button', { name: 'Hide details' });
     expect(collapseButton).toHaveAttribute('aria-expanded', 'true');
     const altOption = screen.getByRole('option', { name: /Đa R'Sác/ });
     expect(altOption).toBeVisible();
@@ -941,7 +943,7 @@ describe('TripSummary — round-trip detour display matches total stop time (#26
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Expand details' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show details' }));
     expect(screen.getByText('+5 min detour')).toBeInTheDocument();
     expect(screen.getByText('+6m')).toBeInTheDocument();
   });

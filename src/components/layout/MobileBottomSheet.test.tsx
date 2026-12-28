@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import '@testing-library/jest-dom/vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import MobileBottomSheet from './MobileBottomSheet';
 
@@ -159,5 +160,72 @@ describe('MobileBottomSheet', () => {
 
     fireEvent.mouseUp(window);
     expect(sheet.style.transition).not.toBe('none');
+  });
+
+  it('recalculates and clamps height on landscape resize (#221)', () => {
+    const prevHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { value: 852, configurable: true });
+    try {
+      render(<MobileBottomSheet>content</MobileBottomSheet>);
+      expect(heightPx()).toBeCloseTo(852 * 0.55, 1);
+
+      Object.defineProperty(window, 'innerHeight', { value: 393, configurable: true });
+      fireEvent(window, new Event('resize'));
+      expect(heightPx()).toBeCloseTo(393 * 0.55, 1);
+      expect(heightPx()).toBeLessThan(393);
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { value: prevHeight, configurable: true });
+    }
+  });
+
+  it('does not trigger horizontal tab swipe when dragging a range slider (#222)', () => {
+    const onSwipeLeft = vi.fn();
+    const onSwipeRight = vi.fn();
+    render(
+      <MobileBottomSheet onSwipeLeft={onSwipeLeft} onSwipeRight={onSwipeRight}>
+        <input type="range" min={0} max={100} defaultValue={80} aria-label="battery" />
+      </MobileBottomSheet>,
+    );
+
+    const slider = screen.getByRole('slider', { name: 'battery' });
+    fireEvent.touchStart(slider, { touches: [{ clientX: 200, clientY: 100 }] });
+    fireEvent.touchEnd(slider, { changedTouches: [{ clientX: 50, clientY: 100 }] });
+
+    expect(onSwipeLeft).not.toHaveBeenCalled();
+    expect(onSwipeRight).not.toHaveBeenCalled();
+  });
+
+  it('exposes a keyboard- and tap-accessible handle button that cycles and adjusts snap height (#224)', () => {
+    render(<MobileBottomSheet initialSnap="half">content</MobileBottomSheet>);
+    const handle = screen.getByRole('button', { name: /sheet_handle_aria_half/i });
+    expect(handle).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.keyDown(handle, { key: 'ArrowUp' });
+    expect(heightPx()).toBeCloseTo(FULL_HEIGHT, 1);
+
+    fireEvent.keyDown(handle, { key: 'ArrowDown' });
+    expect(heightPx()).toBeCloseTo(HALF_HEIGHT, 1);
+
+    fireEvent.keyDown(handle, { key: 'ArrowDown' });
+    expect(heightPx()).toBeCloseTo(PEEK_HEIGHT, 1);
+    expect(handle).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(handle);
+    expect(heightPx()).toBeCloseTo(HALF_HEIGHT, 1);
+  });
+
+  it('suppresses a synthetic click immediately after a touch drag (#224)', () => {
+    render(<MobileBottomSheet initialSnap="peek">content</MobileBottomSheet>);
+    const handle = screen.getByTestId('sheet-handle');
+
+    fireEvent.touchStart(handle, { touches: [{ clientY: 600 }] });
+    fireEvent.touchMove(handle, { touches: [{ clientY: 200 }] });
+    fireEvent.touchEnd(handle);
+    expect(heightPx()).toBeCloseTo(HALF_HEIGHT, 1);
+
+    // Delayed compatibility mouseDown/click emitted right after touchend must not bounce to full.
+    fireEvent.mouseDown(handle, { clientY: 200 });
+    fireEvent.click(handle);
+    expect(heightPx()).toBeCloseTo(HALF_HEIGHT, 1);
   });
 });

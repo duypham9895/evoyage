@@ -38,7 +38,7 @@ import { useGeolocation } from '@/hooks/useGeolocation';
 import MapLocateButton from '@/components/map/MapLocateButton';
 import FeedbackFAB from '@/components/feedback/FeedbackFAB';
 import MobileBottomSheet from '@/components/layout/MobileBottomSheet';
-import MobileTabBar, { type MobileTab } from '@/components/layout/MobileTabBar';
+import MobileTabBar, { MOBILE_TAB_ORDER, type MobileTab } from '@/components/layout/MobileTabBar';
 import DesktopTabBar from '@/components/layout/DesktopTabBar';
 import type { EVVehicleData, CustomVehicleInput, TripPlan, ChargingStationData } from '@/types';
 import type { RankedStation } from '@/types';
@@ -618,15 +618,21 @@ function HomeContent() {
     setIsLoopTrip(false);
   }, [isLoopTrip, start, startCoords, end, endCoords, clearAltStops]);
 
-  // Swipe gesture handlers for mobile tab switching
+  // Swipe gesture handlers for mobile tab switching across all 5 tabs (#223)
   const handleSwipeLeft = useCallback(() => {
     hapticLight();
-    setActiveTab(prev => prev === 'route' ? 'vehicle' : prev === 'vehicle' ? 'battery' : prev === 'battery' ? 'stations' : prev);
+    setActiveTab((prev) => {
+      const idx = MOBILE_TAB_ORDER.indexOf(prev);
+      return idx >= 0 && idx < MOBILE_TAB_ORDER.length - 1 ? MOBILE_TAB_ORDER[idx + 1]! : prev;
+    });
   }, []);
 
   const handleSwipeRight = useCallback(() => {
     hapticLight();
-    setActiveTab(prev => prev === 'stations' ? 'battery' : prev === 'battery' ? 'vehicle' : prev === 'vehicle' ? 'route' : prev);
+    setActiveTab((prev) => {
+      const idx = MOBILE_TAB_ORDER.indexOf(prev);
+      return idx > 0 ? MOBILE_TAB_ORDER[idx - 1]! : prev;
+    });
   }, []);
 
   // Plan trip — POST to /api/route

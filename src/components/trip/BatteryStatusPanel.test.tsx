@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import BatteryStatusPanel from '@/components/trip/BatteryStatusPanel';
 import vi_dict from '@/locales/vi.json';
 import en_dict from '@/locales/en.json';
@@ -86,6 +86,56 @@ describe('BatteryStatusPanel — input lock (spec: trip-calc-input-lock §3.1)',
     render(<BatteryStatusPanel {...baseProps} />);
     const sliders = screen.getAllByRole('slider');
     sliders.forEach((slider) => expect(slider).not.toBeDisabled());
+  });
+
+  it('gives all three sliders distinct accessible names with percent valuetext (#226)', () => {
+    render(<BatteryStatusPanel {...baseProps} />);
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(vi_dict.range_safety_factor) }));
+
+    expect(screen.getByRole('slider', { name: vi_dict.current_battery_label })).toHaveAttribute('aria-valuetext', '80%');
+    expect(screen.getByRole('slider', { name: vi_dict.min_arrival_battery })).toHaveAttribute('aria-valuetext', '15%');
+    expect(screen.getByRole('slider', { name: vi_dict.range_safety_factor })).toHaveAttribute('aria-valuetext', '80%');
+  });
+
+  it('opens a modal dialog for 100% RSF and Escape cancels while preserving the previous value (#225)', async () => {
+    const onRangeSafetyFactorChange = vi.fn();
+    render(
+      <BatteryStatusPanel
+        {...baseProps}
+        rangeSafetyFactor={0.9}
+        onRangeSafetyFactorChange={onRangeSafetyFactorChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(vi_dict.range_safety_factor) }));
+    const hundredBtn = screen.getAllByRole('button', { name: '100%' }).at(-1)!;
+    hundredBtn.focus();
+    fireEvent.click(hundredBtn);
+
+    const dialog = await screen.findByRole('dialog', { name: vi_dict.confirm_high_risk_title });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(onRangeSafetyFactorChange).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement).toBe(hundredBtn));
+  });
+
+  it('allows closing the 100% RSF confirmation dialog by clicking the backdrop (#225)', async () => {
+    const onRangeSafetyFactorChange = vi.fn();
+    render(
+      <BatteryStatusPanel
+        {...baseProps}
+        rangeSafetyFactor={0.9}
+        onRangeSafetyFactorChange={onRangeSafetyFactorChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(vi_dict.range_safety_factor) }));
+    fireEvent.click(screen.getAllByRole('button', { name: '100%' }).at(-1)!);
+
+    const dialog = await screen.findByRole('dialog', { name: vi_dict.confirm_high_risk_title });
+    expect(dialog.className).toContain('pointer-events-none');
+    expect((dialog.firstElementChild as HTMLElement).className).toContain('pointer-events-auto');
+    expect(onRangeSafetyFactorChange).not.toHaveBeenCalled();
   });
 });
 
