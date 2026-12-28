@@ -28,6 +28,8 @@ export interface UrlTripState {
   readonly currentBattery: number;
   readonly minArrival: number;
   readonly rangeSafetyFactor: number;
+  readonly departAt?: string | null;
+  readonly altStops?: Readonly<Record<number, string>>;
 }
 
 const DEFAULTS = {
@@ -35,6 +37,31 @@ const DEFAULTS = {
   minArrival: 15,
   rangeSafetyFactor: 0.8,
 } as const;
+
+const STATION_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function parseAltStopsParam(raw: string | null): Readonly<Record<number, string>> {
+  if (!raw) return {};
+  const result: Record<number, string> = {};
+  for (const entry of raw.split(',')) {
+    const sep = entry.indexOf(':');
+    if (sep <= 0) continue;
+    const indexPart = entry.slice(0, sep);
+    const stationId = entry.slice(sep + 1);
+    if (!/^\d+$/.test(indexPart) || !STATION_ID_PATTERN.test(stationId)) continue;
+    result[Number.parseInt(indexPart, 10)] = stationId;
+  }
+  return result;
+}
+
+export function serializeAltStops(altStops?: Readonly<Record<number, string>>): string {
+  if (!altStops) return '';
+  return Object.entries(altStops)
+    .filter(([key, stationId]) => /^\d+$/.test(key) && STATION_ID_PATTERN.test(stationId))
+    .sort(([a], [b]) => Number.parseInt(a, 10) - Number.parseInt(b, 10))
+    .map(([key, stationId]) => `${key}:${stationId}`)
+    .join(',');
+}
 
 /** Parse URL search params into trip state (only the fields present in the URL). */
 export function parseUrlState(): Partial<UrlTripState> {
@@ -127,11 +154,24 @@ export function parseUrlState(): Partial<UrlTripState> {
     if (!isNaN(val) && val >= 0.5 && val <= 1.0) state.rangeSafetyFactor = val;
   }
 
+  const dep = params.get('dep');
+  if (dep) {
+    const ts = Date.parse(dep);
+    if (!Number.isNaN(ts)) {
+      state.departAt = new Date(ts).toISOString();
+    }
+  }
+
+  const alts = parseAltStopsParam(params.get('alts'));
+  if (Object.keys(alts).length > 0) {
+    state.altStops = alts;
+  }
+
   return state;
 }
 
 /** Build URL search params from trip state, omitting defaults. */
-function buildSearchParams(state: UrlTripState): URLSearchParams {
+export function buildSearchParams(state: UrlTripState): URLSearchParams {
   const params = new URLSearchParams();
 
   if (state.start) params.set('start', state.start);
@@ -173,6 +213,15 @@ function buildSearchParams(state: UrlTripState): URLSearchParams {
   }
   if (state.rangeSafetyFactor !== DEFAULTS.rangeSafetyFactor) {
     params.set('rsf', state.rangeSafetyFactor.toString());
+  }
+
+  if (state.departAt) {
+    params.set('dep', state.departAt);
+  }
+
+  const serializedAlts = serializeAltStops(state.altStops);
+  if (serializedAlts) {
+    params.set('alts', serializedAlts);
   }
 
   return params;

@@ -24,9 +24,17 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://evoyage.duypham.me'),
   title: 'eVoyage — Plan your EV road trip',
   description:
     'Plan your EV road trip with accurate range calculations, smart charging stops, and the 80% real-world range rule.',
+  openGraph: {
+    title: 'eVoyage — Plan your EV road trip',
+    description:
+      'Plan your EV road trip with accurate range calculations, smart charging stops, and the 80% real-world range rule.',
+    type: 'website',
+    images: [{ url: '/api/og', width: 1200, height: 630, alt: 'eVoyage — Plan your EV road trip' }],
+  },
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,

@@ -15,7 +15,7 @@ vi.mock('next/navigation', () => ({
   }),
 }));
 
-import { resolveShortUrl } from '@/lib/short-url';
+import { resolveShortUrl, incrementAccessCount } from '@/lib/short-url';
 import * as shortUrlPage from './page';
 
 const params = (code: string) => ({ params: Promise.resolve({ code }) });
@@ -63,9 +63,7 @@ describe('/s/[code] short link', () => {
     );
   });
 
-  // BUG(p2-sharing-flow): shared links serve no OG metadata (no og:image, no trip title), so chat apps show no preview. Fixer: change it.fails -> it once fixed. See docs/bugs/2026-11-01-p2-sharing-flow.md
-  // If the fix serves OG tags from /plan instead of /s/[code], rewrite this test against that route rather than deleting it.
-  it.fails('exposes trip-specific OG metadata with an og:image for a resolved short link', async () => {
+  it('exposes trip-specific OG metadata with an og:image for a resolved short link', async () => {
     const generateMetadata = (shortUrlPage as Record<string, unknown>).generateMetadata as
       | ((p: ReturnType<typeof params>) => Promise<Metadata>)
       | undefined;
@@ -74,5 +72,23 @@ describe('/s/[code] short link', () => {
     const metadata = await generateMetadata!(params('AbC1234'));
     expect(metadata.openGraph?.images).toBeTruthy();
     expect(String(metadata.openGraph?.title ?? '')).toMatch(/Ho Chi Minh/);
+    expect(incrementAccessCount).not.toHaveBeenCalled();
+  });
+
+  it('strips street-level details from OG metadata and falls back on invalid/expired codes', async () => {
+    vi.mocked(resolveShortUrl).mockResolvedValueOnce({
+      status: 'ok',
+      params: 'start=123%20Le%20Loi%2C%20Ward%201%2C%20Ho%20Chi%20Minh&end=Vung%20Tau',
+    });
+    const okMeta = await shortUrlPage.generateMetadata(params('AbC1234'));
+    expect(String(okMeta.openGraph?.title ?? '')).toBe('Ho Chi Minh → Vung Tau | eVoyage');
+    expect(String(okMeta.openGraph?.title ?? '')).not.toContain('123 Le Loi');
+
+    const badMeta = await shortUrlPage.generateMetadata(params('bad!'));
+    expect(badMeta.openGraph?.title).toBe('eVoyage — Plan your EV road trip');
+
+    vi.mocked(resolveShortUrl).mockResolvedValueOnce({ status: 'expired' });
+    const expiredMeta = await shortUrlPage.generateMetadata(params('AbC1234'));
+    expect(expiredMeta.openGraph?.title).toBe('eVoyage — Plan your EV road trip');
   });
 });

@@ -217,6 +217,8 @@
   "share_rate_limited": "Bạn đã tạo quá nhiều liên kết. Đợi một chút nhé.",
   "share_or_image": "hoặc chia sẻ bằng ảnh",
   "share_qr_code": "Mã QR",
+  "share_departure_expired": "Giờ khởi hành trong liên kết chia sẻ đã qua hoặc không còn hợp lệ. Vui lòng chọn lại giờ khởi hành.",
+  "share_alt_station_unavailable": "Trạm dự phòng trong liên kết chia sẻ không còn phù hợp trên lộ trình hiện tại, hệ thống đang hiển thị trạm đề xuất.",
   "dismiss": "Đóng",
 
   "station_status_active": "Sẵn sàng",

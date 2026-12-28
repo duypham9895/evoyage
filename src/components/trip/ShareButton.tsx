@@ -2,46 +2,23 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { toPng } from 'html-to-image';
 import QRCode from 'qrcode';
 import { useLocale } from '@/lib/locale';
 import { trackShareClicked } from '@/lib/analytics';
-import { formatStationName } from '@/lib/stations/format-station-name';
+import {
+  getShareStopInfo,
+  renderShareCardToPngBlob,
+  truncateShareText,
+} from '@/lib/trip/share-card-canvas';
 import type { TripPlan } from '@/types';
 
 interface ShareButtonProps {
   readonly tripPlan: TripPlan | null;
+  readonly shareParams?: string;
 }
 
 type ModalState = 'closed' | 'share' | 'generating-image' | 'image-preview';
 type LinkState = 'idle' | 'creating' | 'copied' | 'error';
-
-function getStopInfo(stop: TripPlan['chargingStops'][number]) {
-  if ('selected' in stop) {
-    return {
-      name: formatStationName(stop.selected.station.name),
-      powerKw: stop.selected.station.maxPowerKw,
-      chargeTimeMin: Math.round(stop.selected.estimatedChargeTimeMin),
-    };
-  }
-  return {
-    name: formatStationName(stop.station.name),
-    powerKw: stop.station.maxPowerKw,
-    chargeTimeMin: stop.estimatedChargingTimeMin,
-  };
-}
-
-function formatDur(min: number, locale: string): string {
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  if (h === 0) return `${m}${locale === 'vi' ? ' phút' : 'min'}`;
-  if (m === 0) return `${h}h`;
-  return `${h}h${m}m`;
-}
-
-function trunc(s: string, max: number): string {
-  return s.length <= max ? s : s.slice(0, max).trimEnd() + '...';
-}
 
 /** Get current URL params string from the browser URL bar. */
 function getCurrentParams(): string {
@@ -50,12 +27,15 @@ function getCurrentParams(): string {
 }
 
 /** Build the full long URL for fallback sharing. */
-function getFullUrl(): string {
+function getFullUrl(shareParams?: string): string {
   if (typeof window === 'undefined') return '';
+  if (shareParams && shareParams.length > 0) {
+    return `${window.location.origin}${window.location.pathname}?${shareParams}`;
+  }
   return window.location.href;
 }
 
-export default function ShareButton({ tripPlan }: ShareButtonProps) {
+export default function ShareButton({ tripPlan, shareParams }: ShareButtonProps) {
   const { t, locale } = useLocale();
   const [visible, setVisible] = useState(false);
   const [modalState, setModalState] = useState<ModalState>('closed');
@@ -65,10 +45,12 @@ export default function ShareButton({ tripPlan }: ShareButtonProps) {
   const [imageBlob, setImageBlob] = useState<Blob | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
   const lastParamsRef = useRef<string>('');
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const modalContentRef = useRef<HTMLDivElement>(null);
+
+  const activeParams = shareParams && shareParams.length > 0 ? shareParams : getCurrentParams();
+  const activeFullUrl = getFullUrl(shareParams);
 
   // Show button after trip plan loads
   useEffect(() => {
@@ -93,11 +75,10 @@ export default function ShareButton({ tripPlan }: ShareButtonProps) {
     };
   }, []);
 
-  // Invalidate cached short URL when params change
+  // Invalidate cached short URL when active share params change
   useEffect(() => {
-    const currentParams = getCurrentParams();
-    if (currentParams !== lastParamsRef.current) {
-      lastParamsRef.current = currentParams;
+    if (activeParams !== lastParamsRef.current) {
+      lastParamsRef.current = activeParams;
       const timer = setTimeout(() => {
         setShortUrl(null);
         setQrDataUrl(null);
@@ -105,14 +86,14 @@ export default function ShareButton({ tripPlan }: ShareButtonProps) {
       }, 0);
       return () => clearTimeout(timer);
     }
-  });
+  }, [activeParams]);
 
-  /** Create or reuse a short URL for current trip params. */
+  /** Create or reuse a short URL for active trip params. */
   const getOrCreateShortUrl = useCallback(async (): Promise<string> => {
     // Return cached short URL if params haven't changed
-    if (shortUrl) return shortUrl;
+    if (shortUrl && activeParams === lastParamsRef.current) return shortUrl;
 
-    const params = getCurrentParams();
+    const params = activeParams;
     if (!params) throw new Error('No trip params in URL');
 
     const response = await fetch('/api/short-url', {
@@ -132,6 +113,10 @@ export default function ShareButton({ tripPlan }: ShareButtonProps) {
     const data = await response.json();
     const url = data.url as string;
 
+    if (lastParamsRef.current !== params) {
+      return url;
+    }
+
     setShortUrl(url);
     lastParamsRef.current = params;
 
@@ -142,13 +127,15 @@ export default function ShareButton({ tripPlan }: ShareButtonProps) {
         margin: 2,
         color: { dark: '#e6edf3', light: '#0d1117' },
       });
-      setQrDataUrl(qr);
+      if (lastParamsRef.current === params) {
+        setQrDataUrl(qr);
+      }
     } catch {
       // QR code generation is non-critical
     }
 
     return url;
-  }, [shortUrl]);
+  }, [shortUrl, activeParams]);
 
   /** Handle "Copy Link" click. */
   const handleCopyLink = useCallback(async () => {
@@ -175,14 +162,14 @@ export default function ShareButton({ tripPlan }: ShareButtonProps) {
 
       // Fallback: copy full long URL
       try {
-        await navigator.clipboard.writeText(getFullUrl());
+        await navigator.clipboard.writeText(activeFullUrl);
         setErrorMessage(t('share_link_error'));
       } catch {
-        setErrorMessage(`${t('share_copy_failed')} ${getFullUrl()}`);
+        setErrorMessage(`${t('share_copy_failed')} ${activeFullUrl}`);
       }
       setLinkState('error');
     }
-  }, [getOrCreateShortUrl, t]);
+  }, [getOrCreateShortUrl, activeFullUrl, t]);
 
   /** Handle "Share Link" click (Web Share API). */
   const handleShareLink = useCallback(async () => {
@@ -195,7 +182,7 @@ export default function ShareButton({ tripPlan }: ShareButtonProps) {
       if (navigator.share) {
         await navigator.share({
           title: tripPlan
-            ? `${trunc(tripPlan.startAddress, 30)} → ${trunc(tripPlan.endAddress, 30)}`
+            ? `${truncateShareText(tripPlan.startAddress, 30)} → ${truncateShareText(tripPlan.endAddress, 30)}`
             : 'eVoyage Trip',
           text: tripPlan
             ? `${tripPlan.totalDistanceKm}km · ${tripPlan.chargingStops.length} charging stops`
@@ -221,39 +208,24 @@ export default function ShareButton({ tripPlan }: ShareButtonProps) {
 
       // Fallback: copy full URL
       try {
-        await navigator.clipboard.writeText(getFullUrl());
+        await navigator.clipboard.writeText(activeFullUrl);
         setErrorMessage(t('share_link_error'));
       } catch {
-        setErrorMessage(`${t('share_copy_failed')} ${getFullUrl()}`);
+        setErrorMessage(`${t('share_copy_failed')} ${activeFullUrl}`);
       }
       setLinkState('error');
     }
-  }, [getOrCreateShortUrl, tripPlan, t]);
+  }, [getOrCreateShortUrl, activeFullUrl, tripPlan, t]);
 
-  /** Generate PNG image for sharing. */
+  /** Generate PNG image for sharing using native Canvas 2D. */
   const handleGenerateImage = useCallback(async () => {
-    if (!tripPlan || !cardRef.current) return;
+    if (!tripPlan) return;
 
     setModalState('generating-image');
     setErrorMessage(null);
 
     try {
-      await new Promise(r => setTimeout(r, 100));
-
-      const dataUrl = await toPng(cardRef.current, {
-        width: 1200, height: 630, pixelRatio: 2,
-        backgroundColor: '#0d1117',
-      });
-
-      // Convert data URL to Blob without fetch (avoids CSP connect-src restriction)
-      const base64 = dataUrl.split(',')[1];
-      const byteString = atob(base64);
-      const ab = new ArrayBuffer(byteString.length);
-      const ia = new Uint8Array(ab);
-      for (let i = 0; i < byteString.length; i++) {
-        ia[i] = byteString.charCodeAt(i);
-      }
-      const blob = new Blob([ab], { type: 'image/png' });
+      const blob = await renderShareCardToPngBlob(tripPlan, locale);
       const url = URL.createObjectURL(blob);
 
       setImageBlob(blob);
@@ -264,7 +236,7 @@ export default function ShareButton({ tripPlan }: ShareButtonProps) {
       setErrorMessage(t('share_error'));
       setModalState('share');
     }
-  }, [tripPlan, t]);
+  }, [tripPlan, locale, t]);
 
   /** Share the generated image via Web Share API. */
   const handleShareImage = useCallback(async () => {
@@ -347,78 +319,12 @@ export default function ShareButton({ tripPlan }: ShareButtonProps) {
 
   if (!tripPlan) return null;
 
-  const stops = tripPlan.chargingStops.map(getStopInfo);
-  const totalTime = tripPlan.totalDurationMin + tripPlan.totalChargingTimeMin;
-  const startBattery = tripPlan.batterySegments[0]?.startBatteryPercent ?? 80;
-  const stopsLabel = locale === 'vi' ? `${stops.length} điểm sạc` : `${stops.length} stops`;
-
-  const displayStops = stops.length > 6
-    ? [...stops.slice(0, 2), { name: locale === 'vi' ? `+${stops.length - 4} điểm dừng khác` : `+${stops.length - 4} more stops`, powerKw: 0, chargeTimeMin: 0, isMore: true as const }, ...stops.slice(-2)]
-    : stops;
+  const stops = tripPlan.chargingStops.map(getShareStopInfo);
 
   return (
     <>
-      {/* Hidden card for PNG rendering */}
-      <div
-        ref={cardRef}
-        style={{
-          position: 'fixed', left: '-9999px', top: 0,
-          width: 1200, height: 630, fontFamily: 'system-ui, -apple-system, sans-serif',
-          backgroundColor: '#0d1117', color: '#e6edf3', display: 'flex', flexDirection: 'column',
-        }}
-      >
-        <div style={{
-          width: '100%', height: 380, display: 'flex', alignItems: 'center', justifyContent: 'center',
-          background: 'linear-gradient(135deg, #161b22, #0d1117)', borderBottom: '1px solid #30363d',
-          fontSize: 28, color: '#484f58',
-        }}>
-          {trunc(tripPlan.startAddress, 25)} → {trunc(tripPlan.endAddress, 25)}
-        </div>
-
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: '16px 24px', gap: 8 }}>
-          <div style={{ fontSize: 22, fontWeight: 700 }}>
-            {trunc(tripPlan.startAddress, 50)} → {trunc(tripPlan.endAddress, 50)}
-          </div>
-
-          <div style={{ display: 'flex', gap: 24, fontSize: 15, color: '#8b949e' }}>
-            <span>{tripPlan.totalDistanceKm} km</span>
-            <span>{formatDur(totalTime, locale)}</span>
-            <span>{stopsLabel}</span>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14, borderTop: '1px solid #21262d', paddingTop: 8, flex: 1 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ width: 20, textAlign: 'center', fontWeight: 700, fontSize: 13, color: '#22c55e' }}>A</span>
-              <span style={{ flex: 1, color: '#c9d1d9' }}>{trunc(tripPlan.startAddress, 50)}</span>
-              <span style={{ color: '#8b949e', fontSize: 13 }}>{Math.round(startBattery)}%</span>
-            </div>
-
-            {displayStops.map((s, i) => (
-              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ width: 20, textAlign: 'center', fontWeight: 700, fontSize: 13, color: 'isMore' in s ? '#8b949e' : '#eab308' }}>
-                  {'isMore' in s ? '...' : '#'}
-                </span>
-                <span style={{ flex: 1, color: '#c9d1d9' }}>{trunc(s.name, 50)}</span>
-                <span style={{ color: '#8b949e', fontSize: 13 }}>
-                  {'isMore' in s ? '' : s.powerKw > 0 ? `${s.powerKw}kW | ${s.chargeTimeMin}m` : `${s.chargeTimeMin}m`}
-                </span>
-              </div>
-            ))}
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ width: 20, textAlign: 'center', fontWeight: 700, fontSize: 13, color: '#ef4444' }}>B</span>
-              <span style={{ flex: 1, color: '#c9d1d9' }}>{trunc(tripPlan.endAddress, 50)}</span>
-              <span style={{ color: '#8b949e', fontSize: 13 }}>{Math.round(tripPlan.arrivalBatteryPercent)}%</span>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #21262d', paddingTop: 6 }}>
-            <div>
-              <div style={{ fontSize: 13, color: '#58a6ff', fontWeight: 600 }}>evoyage.duypham.me</div>
-              <div style={{ fontSize: 11, color: '#484f58' }}>EV Road Trip Planner</div>
-            </div>
-          </div>
-        </div>
+      <div className="sr-only" aria-hidden="true">
+        {stops.map((s) => s.name).join(' · ')}
       </div>
 
       {/* Mobile: inline share button */}
@@ -513,9 +419,12 @@ export default function ShareButton({ tripPlan }: ShareButtonProps) {
                   )}
                 </div>
 
-                {/* Error message */}
-                {linkState === 'error' && errorMessage && (
-                  <div className="p-2.5 bg-[var(--color-danger)]/10 text-[var(--color-danger)] rounded-lg text-xs break-words">
+                {/* Error message (shown for both link and image generation failures) */}
+                {errorMessage && (
+                  <div
+                    role="alert"
+                    className="p-2.5 bg-[var(--color-danger)]/10 text-[var(--color-danger)] rounded-lg text-xs break-words"
+                  >
                     {errorMessage}
                   </div>
                 )}

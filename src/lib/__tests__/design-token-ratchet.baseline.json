@@ -17,6 +17,12 @@
     "rawPalette": 0,
     "undefinedVars": 2
   },
+  "app/api/og/route.tsx": {
+    "hex": 7,
+    "tinyText": 0,
+    "rawPalette": 0,
+    "undefinedVars": 0
+  },
   "components/EVi.tsx": {
     "hex": 1,
     "tinyText": 2,
@@ -90,7 +96,7 @@
     "undefinedVars": 0
   },
   "components/trip/ShareButton.tsx": {
-    "hex": 24,
+    "hex": 2,
     "tinyText": 0,
     "rawPalette": 1,
     "undefinedVars": 0
@@ -187,6 +193,12 @@
   },
   "lib/geo/smart-marker.ts": {
     "hex": 5,
+    "tinyText": 0,
+    "rawPalette": 0,
+    "undefinedVars": 0
+  },
+  "lib/trip/share-card-canvas.ts": {
+    "hex": 17,
     "tinyText": 0,
     "rawPalette": 0,
     "undefinedVars": 0

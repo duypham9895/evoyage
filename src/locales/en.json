@@ -217,6 +217,8 @@
   "share_rate_limited": "You've created too many links. Please wait a moment.",
   "share_or_image": "or share as image",
   "share_qr_code": "QR code",
+  "share_departure_expired": "The departure time in this shared link has passed or is out of range. Please choose a new time.",
+  "share_alt_station_unavailable": "A backup station from this shared link is no longer available on the current route, so the recommended station is shown instead.",
   "dismiss": "Dismiss",
 
   "station_status_active": "Available",
