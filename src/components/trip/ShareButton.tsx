@@ -113,6 +113,10 @@ export default function ShareButton({ tripPlan, shareParams }: ShareButtonProps)
     const data = await response.json();
     const url = data.url as string;
 
+    if (lastParamsRef.current !== params) {
+      return url;
+    }
+
     setShortUrl(url);
     lastParamsRef.current = params;
 
@@ -123,7 +127,9 @@ export default function ShareButton({ tripPlan, shareParams }: ShareButtonProps)
         margin: 2,
         color: { dark: '#e6edf3', light: '#0d1117' },
       });
-      setQrDataUrl(qr);
+      if (lastParamsRef.current === params) {
+        setQrDataUrl(qr);
+      }
     } catch {
       // QR code generation is non-critical
     }

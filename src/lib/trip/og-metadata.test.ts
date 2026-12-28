@@ -16,10 +16,15 @@ describe('sanitizePlaceForOg', () => {
     );
   });
 
-  it('drops raw coordinates, single-segment street addresses, and empty values', () => {
+  it('drops raw coordinates, coordinate fragments, street addresses, and empty values', () => {
     expect(sanitizePlaceForOg('10.7769, 106.7009')).toBe('');
+    expect(sanitizePlaceForOg('10.7769, 106.7009, Vietnam')).toBe('');
     expect(sanitizePlaceForOg('123 Lê Lợi')).toBe('');
     expect(sanitizePlaceForOg('Hẻm 45 Nguyễn Trãi')).toBe('');
+    expect(sanitizePlaceForOg('Đường Nguyễn Huệ')).toBe('');
+    expect(sanitizePlaceForOg('Phố Hàng Bông')).toBe('');
+    expect(sanitizePlaceForOg('Hẻm Bà Hom')).toBe('');
+    expect(sanitizePlaceForOg('Số nhà 12 Nguyễn Trãi')).toBe('');
     expect(sanitizePlaceForOg('   ')).toBe('');
     expect(sanitizePlaceForOg(null)).toBe('');
   });

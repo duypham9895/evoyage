@@ -214,4 +214,31 @@ describe('plan page Wave 4 (#254, #255, #256, #265)', () => {
     expect(shared.get('alts')).toBe('0:st-2');
     expect(shared.get('end')).not.toBe('Hanoi');
   }, 20000);
+
+  it('switches desktop default eVi tab to planTrip when showing expired departAt and clears stale altStops on route change (#256, #265)', async () => {
+    localStorage.removeItem('ev-desktop-tab');
+    const routeBodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/api/route') {
+        routeBodies.push(JSON.parse(init?.body as string));
+        return Promise.resolve(new Response(JSON.stringify(makeRouteWithAlt()), { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ vehicles: [] }), { status: 200 }));
+    }));
+
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    window.history.replaceState(
+      null,
+      '',
+      `/plan?start=HCMC&end=Da%20Lat&slat=10.7769&slng=106.7009&elat=11.9404&elng=108.4583&alts=0:st-missing&dep=${encodeURIComponent(yesterday)}&cv=${encodeURIComponent(CUSTOM_VEHICLE)}`,
+    );
+
+    render(<PlanPage />);
+    expect(await screen.findByText(/departure time in this shared link has passed/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Destination' }), { target: { value: 'Da Lat' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Calculate route' }));
+    await waitFor(() => expect(routeBodies).toHaveLength(1));
+    expect(screen.queryByText(/no longer available on the current route/i)).not.toBeInTheDocument();
+  }, 20000);
 });

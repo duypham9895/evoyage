@@ -225,6 +225,10 @@ function HomeContent() {
   const urlAutoPlanConsumedRef = useRef(false);
   const [selectedAltStops, setSelectedAltStops] = useState<Readonly<Record<number, string>>>({});
   const [pendingAltStops, setPendingAltStops] = useState<Readonly<Record<number, string>>>({});
+  const clearAltStops = useCallback(() => {
+    setSelectedAltStops({});
+    setPendingAltStops({});
+  }, []);
   const [plannedShareParams, setPlannedShareParams] = useState('');
   const plannedUrlStateRef = useRef<UrlTripState | null>(null);
 
@@ -330,13 +334,15 @@ function HomeContent() {
         } else {
           urlAutoPlanConsumedRef.current = true;
           setPendingUrlAutoPlan(false);
+          clearAltStops();
         }
       })
       .catch(() => {
         urlAutoPlanConsumedRef.current = true;
         setPendingUrlAutoPlan(false);
+        clearAltStops();
       });
-  }, []);
+  }, [clearAltStops]);
 
   // Sync state → URL whenever inputs change
   useEffect(() => {
@@ -419,6 +425,8 @@ function HomeContent() {
 
   // eVi: AI fills form state from parsed trip
   const fillFormFromEVi = useCallback((params: EViTripParams) => {
+    urlAutoPlanConsumedRef.current = true;
+    clearAltStops();
     const isExplicitLoop = Boolean(params.start && params.end && params.start === params.end);
     if ((params.start || params.end) && !isExplicitLoop) {
       preLoopDestinationRef.current = null;
@@ -439,7 +447,7 @@ function HomeContent() {
     if (params.currentBattery != null) setCurrentBattery(params.currentBattery);
     if (params.minArrival != null) setMinArrival(params.minArrival);
     if (params.rangeSafetyFactor != null) setRangeSafetyFactor(params.rangeSafetyFactor);
-  }, []);
+  }, [clearAltStops]);
 
   // "Edit" — fill form and expand sheet so user can see & modify inputs
   const handleTripParsed = useCallback((params: EViTripParams) => {
@@ -496,69 +504,83 @@ function HomeContent() {
   const handleSampleTripPick = useCallback((trip: SampleTripPick) => {
     hapticLight();
     urlAutoPlanConsumedRef.current = true;
+    clearAltStops();
     preLoopDestinationRef.current = null;
     setIsLoopTrip(false);
     setStart(trip.start);
     setEnd(trip.end);
     setStartCoords({ lat: trip.startCoords.lat, lng: trip.startCoords.lng });
     setEndCoords({ lat: trip.endCoords.lat, lng: trip.endCoords.lng });
-  }, []);
+  }, [clearAltStops]);
 
   const handleRecentTripSelect = useCallback((trip: RecentTripEntry) => {
     hapticLight();
     urlAutoPlanConsumedRef.current = true;
+    clearAltStops();
     preLoopDestinationRef.current = null;
     setIsLoopTrip(false);
     setStart(trip.start);
     setEnd(trip.end);
     setStartCoords(trip.startCoords ? { lat: trip.startCoords.lat, lng: trip.startCoords.lng } : null);
     setEndCoords(trip.endCoords ? { lat: trip.endCoords.lat, lng: trip.endCoords.lng } : null);
-  }, []);
+  }, [clearAltStops]);
 
   // Clear coords when text input changes manually
   const handleStartChange = useCallback((value: string) => {
     urlAutoPlanConsumedRef.current = true;
+    clearAltStops();
     setStart(value);
     setStartCoords(null);
     if (isLoopTrip) {
       setEnd(value);
       setEndCoords(null);
     }
-  }, [isLoopTrip]);
+  }, [isLoopTrip, clearAltStops]);
 
   const handleEndChange = useCallback((value: string) => {
     urlAutoPlanConsumedRef.current = true;
+    clearAltStops();
     setEnd(value);
     setEndCoords(null);
-  }, []);
+  }, [clearAltStops]);
 
   // Waypoint handlers
   const handleAddWaypoint = useCallback((afterIndex: number) => {
+    urlAutoPlanConsumedRef.current = true;
+    clearAltStops();
     setWaypoints(prev => {
       const next = [...prev];
       next.splice(afterIndex + 1, 0, { name: '', coords: null });
       return next;
     });
-  }, []);
+  }, [clearAltStops]);
 
   const handleRemoveWaypoint = useCallback((index: number) => {
+    urlAutoPlanConsumedRef.current = true;
+    clearAltStops();
     setWaypoints(prev => prev.filter((_, i) => i !== index));
-  }, []);
+  }, [clearAltStops]);
 
   const handleUpdateWaypoint = useCallback((index: number, name: string, coords: { lat: number; lng: number } | null) => {
+    urlAutoPlanConsumedRef.current = true;
+    clearAltStops();
     setWaypoints(prev => prev.map((wp, i) => i === index ? { name, coords } : wp));
-  }, []);
+  }, [clearAltStops]);
 
   const handleReorderWaypoints = useCallback((fromIndex: number, toIndex: number) => {
+    urlAutoPlanConsumedRef.current = true;
+    clearAltStops();
     setWaypoints(prev => {
       const next = [...prev];
       const [moved] = next.splice(fromIndex, 1);
       next.splice(toIndex, 0, moved);
       return next;
     });
-  }, []);
+  }, [clearAltStops]);
 
   const handleToggleLoop = useCallback(() => {
+    urlAutoPlanConsumedRef.current = true;
+    clearAltStops();
     if (!isLoopTrip) {
       preLoopDestinationRef.current = { end, endCoords };
       setEnd(start);
@@ -571,7 +593,7 @@ function HomeContent() {
     setEnd(previous?.end ?? '');
     setEndCoords(previous?.endCoords ?? null);
     setIsLoopTrip(false);
-  }, [isLoopTrip, start, startCoords, end, endCoords]);
+  }, [isLoopTrip, start, startCoords, end, endCoords, clearAltStops]);
 
   // Swipe gesture handlers for mobile tab switching
   const handleSwipeLeft = useCallback(() => {
@@ -868,6 +890,7 @@ function HomeContent() {
         setIsSlowPlanning(false);
       }
       planningNotebookEntryIdRef.current = trip.id;
+      clearAltStops();
       setStart(trip.start);
       setEnd(trip.end);
       setStartCoords(trip.startCoords ?? null);
@@ -901,7 +924,7 @@ function HomeContent() {
       trackTripReplannedFromNotebook(daysSinceSaved);
       setAutoPlanRequestId((id) => id + 1);
     },
-    [notebook, clearPlanTimers],
+    [notebook, clearPlanTimers, clearAltStops],
   );
 
   // Notebook vehicle label: read it from the saved trip, not from the current
@@ -987,9 +1010,12 @@ function HomeContent() {
     } else {
       urlAutoPlanConsumedRef.current = true;
       setPendingUrlAutoPlan(false);
+      clearAltStops();
+      setActiveTab('route');
+      handleDesktopTabChange('planTrip');
       setShareNoticeKey('share_departure_expired');
     }
-  }, [restoredFromUrl, pendingUrlDepartAt]);
+  }, [restoredFromUrl, pendingUrlDepartAt, clearAltStops, handleDesktopTabChange]);
 
   // One-shot auto-plan for complete shared links once vehicle state resolves (#218)
   useEffect(() => {

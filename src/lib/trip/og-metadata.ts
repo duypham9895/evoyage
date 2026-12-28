@@ -7,9 +7,9 @@ const DEFAULT_DESCRIPTION =
 const MAX_OG_PLACE_LENGTH = 48;
 
 const RAW_COORD_PATTERN = /^\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*$/;
-const POSTAL_CODE_PATTERN = /^\d+$/;
+const NUMERIC_SEGMENT_PATTERN = /^-?\d+(?:\.\d+)?$/;
 const CITY_PROVINCE_PATTERN = /^(?:thành phố|thủ đô|tp\.?|tỉnh)\s+/i;
-const SINGLE_STREET_PATTERN = /^(?:\d+[a-z/-]*\s+|(?:số|hẻm|ngõ|ngách|đường|phố)\s+\d+)/i;
+const SINGLE_STREET_PATTERN = /^(?:\d+[a-z/-]*\s+|(?:số\s+nhà|số|hẻm|ngõ|ngách|đường|phố)\s+\S+)/i;
 
 function truncateOgText(value: string): string {
   return value.length <= MAX_OG_PLACE_LENGTH
@@ -30,7 +30,7 @@ export function sanitizePlaceForOg(raw: string | null | undefined): string {
     .split(',')
     .map((part) => part.trim())
     .filter((part) => part.length > 0)
-    .filter((part) => !POSTAL_CODE_PATTERN.test(part))
+    .filter((part) => !NUMERIC_SEGMENT_PATTERN.test(part))
     .filter((part) => {
       const lower = part.toLowerCase();
       return lower !== 'việt nam' && lower !== 'vietnam';
