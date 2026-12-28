@@ -257,4 +257,60 @@ describe('plan page — desktop eVi conversation survives tab switches', () => {
 
     expect(screen.getByTestId('mock-evi-conversation')).toHaveValue('Đi Đà Nẵng bằng VF 8');
   }, 20000);
+
+  it('overrides prior Loop Trip toggle when eVi plans a one-way trip (#237) and clears stale coords (#238)', async () => {
+    const routeBodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/api/route') {
+        routeBodies.push(JSON.parse(init?.body as string));
+        return Promise.resolve(new Response(JSON.stringify(ROUTE_RESPONSE), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ vehicles: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }));
+    }));
+
+    await startDesktopConversation();
+    fireEvent.click(screen.getByRole('tab', { name: 'Chuyến đi' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Khứ hồi/i }));
+
+    const onPlanTrip = lastEViProps().onPlanTrip as (params: unknown) => void;
+    act(() => {
+      onPlanTrip({
+        ...TRIP_PARAMS,
+        start: 'Ho Chi Minh City',
+        startLat: 10.7769,
+        startLng: 106.7009,
+        end: 'Da Lat',
+        endLat: 11.9404,
+        endLng: 108.4583,
+      });
+    });
+
+    await waitFor(() => expect(routeBodies).toHaveLength(1));
+    expect(routeBodies[0].end).toBe('Da Lat');
+    expect(routeBodies[0].endLat).toBe(11.9404);
+    expect(routeBodies[0].endLng).toBe(108.4583);
+
+    // Next eVi plan updates start name with null coords — old HCMC coords must NOT leak (#238)
+    act(() => {
+      onPlanTrip({
+        ...TRIP_PARAMS,
+        start: 'Unresolved Place',
+        startLat: null,
+        startLng: null,
+        end: 'Da Lat',
+        endLat: 11.9404,
+        endLng: 108.4583,
+      });
+    });
+    await waitFor(() => expect(routeBodies).toHaveLength(2));
+    expect(routeBodies[1].start).toBe('Unresolved Place');
+    expect(routeBodies[1].startLat).toBeUndefined();
+    expect(routeBodies[1].startLng).toBeUndefined();
+  }, 20000);
 });

@@ -81,6 +81,7 @@ describe('useDesktopSidebarTab', () => {
     // Should not throw, should default to evi
     const { result } = renderHook(() => useDesktopSidebarTab());
     expect(result.current.activeTab).toBe('evi');
+    expect(result.current.isHydrated).toBe(true);
 
     getItemSpy.mockRestore();
   });

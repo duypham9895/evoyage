@@ -27,6 +27,7 @@ function makeSuccessResponse(overrides: Partial<{
   followUpQuestion: string | null;
   suggestedOptions: readonly { label: string; vehicleId: string | null }[];
   displayMessage: string;
+  stationSearchParams: { radiusKm: number; minPowerKw: number | null } | null;
 }> = {}) {
   return {
     ok: true,
@@ -572,6 +573,93 @@ describe('useEVi', () => {
       await waitFor(() => {
         expect(result.current.userLocation).not.toBeNull();
       });
+    });
+  });
+
+  describe('Wave 5 regressions (#240, #241, #243, #246)', () => {
+    it('forwards radiusKm/minPowerKw and filters station search results + shows summary (#240, #241)', async () => {
+      mockGetCurrentPosition.mockImplementation((onSuccess) => {
+        onSuccess({ coords: { latitude: 10.77, longitude: 106.7 } });
+      });
+      mockFetch
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ display_name: 'District 1' }) })
+        .mockResolvedValueOnce(makeSuccessResponse({
+          isComplete: false,
+          isStationSearch: true,
+          stationSearchParams: { radiusKm: 2, minPowerKw: 150 },
+          displayMessage: 'Đang tìm trạm sạc gần bạn...',
+        }))
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve({
+            stations: [
+              { station: { id: 'ok', name: 'Fast 150', maxPowerKw: 150, provider: 'VinFast', latitude: 10.771, longitude: 106.701, connectorTypes: ['CCS2'] }, distanceKm: 1.0, isCompatible: true },
+              { station: { id: 'slow', name: 'Slow 120', maxPowerKw: 120, provider: 'VinFast', latitude: 10.772, longitude: 106.702, connectorTypes: ['CCS2'] }, distanceKm: 1.2, isCompatible: true },
+              { station: { id: 'far', name: 'Far 200', maxPowerKw: 200, provider: 'VinFast', latitude: 10.81, longitude: 106.75, connectorTypes: ['CCS2'] }, distanceKm: 4.8, isCompatible: true },
+            ],
+          }),
+        });
+
+      const { result } = renderHook(() => useEVi('en', true));
+      await waitFor(() => expect(result.current.userLocation).not.toBeNull());
+
+      await act(async () => {
+        await result.current.sendMessage('Find 150kW chargers within 2km');
+      });
+
+      const nearbyCall = mockFetch.mock.calls.find((c) => c[0] === '/api/stations/nearby');
+      expect(nearbyCall).toBeDefined();
+      expect(JSON.parse(nearbyCall![1].body)).toMatchObject({ radiusKm: 2, minPowerKw: 150 });
+      expect(result.current.lastResponse?.nearbyStations?.map((s) => s.name)).toEqual(['Fast 150']);
+      expect(result.current.messages.at(-1)?.content).toContain('Found 1 matching charging station');
+    });
+
+    it('replaces stuck searching copy when GPS is denied or stations API fails (#241)', async () => {
+      mockGetCurrentPosition.mockImplementation((_ok, onErr) => onErr({ code: 1 }));
+      mockFetch.mockResolvedValueOnce(makeSuccessResponse({
+        isComplete: false,
+        isStationSearch: true,
+        displayMessage: 'Đang tìm trạm sạc gần bạn...',
+      }));
+
+      const { result } = renderHook(() => useEVi('en', true));
+      await act(async () => {
+        await result.current.sendMessage('Stations near me');
+      });
+      expect(result.current.messages.at(-1)?.content).toMatch(/Could not access your current location/i);
+    });
+
+    it('rejects >500-char messages without poisoning subsequent history (#243)', async () => {
+      const { result } = renderHook(() => useEVi('en', true));
+      await act(async () => {
+        await result.current.sendMessage('a'.repeat(501));
+      });
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(result.current.messages.at(-1)?.content).toMatch(/500 characters/i);
+
+      mockFetch.mockResolvedValueOnce(makeSuccessResponse({ isComplete: true }));
+      await act(async () => {
+        await result.current.sendMessage('HCMC to Da Lat, VF 5');
+      });
+      const parseCall = mockFetch.mock.calls.find((c) => c[0] === '/api/evi/parse');
+      const payload = JSON.parse(parseCall![1].body);
+      expect(payload.history.every((m: { content: string }) => m.content.length <= 500)).toBe(true);
+    });
+
+    it('localizes HTTP 429 rate-limit message with retryAfter seconds in EN (#246)', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        headers: new Headers({ 'Retry-After': '30' }),
+        json: () => Promise.resolve({ error: 'Too many requests', retryAfter: 30 }),
+      });
+
+      const { result } = renderHook(() => useEVi('en', true));
+      await act(async () => {
+        await result.current.sendMessage('Hello');
+      });
+      expect(result.current.state).toBe('error');
+      expect(result.current.messages.at(-1)?.content).toBe('Too many requests. Please try again in 30 seconds.');
     });
   });
 });

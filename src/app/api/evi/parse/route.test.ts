@@ -519,7 +519,7 @@ describe('POST /api/evi/parse', () => {
   it('runs vehicle resolution and end-location geocoding in parallel', async () => {
     const calls: string[] = [];
     let unblockFindMany: (val: unknown[]) => void = () => {};
-    let unblockSearchPlaces: (val: unknown[]) => void = () => {};
+    const unblockSearchPlaces: Array<(val: unknown[]) => void> = [];
 
     mockFindMany.mockImplementation(() => {
       calls.push('findMany');
@@ -530,7 +530,7 @@ describe('POST /api/evi/parse', () => {
     mockSearchPlaces.mockImplementation(() => {
       calls.push('searchPlaces');
       return new Promise((resolve) => {
-        unblockSearchPlaces = resolve as (val: unknown[]) => void;
+        unblockSearchPlaces.push(resolve as (val: unknown[]) => void);
       }) as never;
     });
 
@@ -554,9 +554,11 @@ describe('POST /api/evi/parse', () => {
     expect(calls).toContain('findMany');
     expect(calls).toContain('searchPlaces');
 
-    // Resolve both so the request can finish
+    // Resolve all pending promises so the request can finish
     unblockFindMany([]);
-    unblockSearchPlaces([]);
+    while (unblockSearchPlaces.length > 0) {
+      unblockSearchPlaces.shift()!([]);
+    }
     await responsePromise;
   });
 
@@ -712,5 +714,48 @@ describe('POST /api/evi/parse', () => {
 
     expect(data.isComplete).toBe(false);
     expect(data.followUpType).toBe('location_input');
+  });
+
+  it('prefers explicit startLocation geocoding over browser GPS userLocation (#238)', async () => {
+    mockParseTrip.mockResolvedValue(baseTripExtraction({
+      startLocation: 'Ho Chi Minh City',
+      endLocation: 'Da Lat',
+      vehicleBrand: 'VinFast',
+      vehicleModel: 'VF 8',
+    }));
+    mockFindMany.mockResolvedValue([MOCK_VF8 as never]);
+    mockSearchPlaces.mockImplementation(async (q: string) => {
+      if (q.includes('Ho Chi Minh')) {
+        return [{ placeId: 1, displayName: 'Ho Chi Minh City', lat: 10.7769, lng: 106.7009, type: 'city' }];
+      }
+      return [{ placeId: 2, displayName: 'Da Lat', lat: 11.9404, lng: 108.4583, type: 'city' }];
+    });
+
+    const res = await POST(createRequest({
+      message: 'Từ TP.HCM đi Đà Lạt với VF 8',
+      history: [],
+      userLocation: { lat: 21.0285, lng: 105.8542 },
+    }));
+    const data = await res.json();
+    expect(data.tripParams.startSource).toBe('parsed');
+    expect(data.tripParams.startLat).toBe(10.7769);
+    expect(data.tripParams.startLng).toBe(106.7009);
+  });
+
+  it('forwards stationSearchParams in station-search responses (#240)', async () => {
+    mockParseTrip.mockResolvedValue(baseTripExtraction({
+      isTripRequest: false,
+      isStationSearch: true,
+      stationSearchParams: { radiusKm: 2, minPowerKw: 150 },
+    }));
+
+    const res = await POST(createRequest({
+      message: 'Tìm trạm 150 kW trong 2 km',
+      history: [],
+      userLocation: { lat: 10.77, lng: 106.7 },
+    }));
+    const data = await res.json();
+    expect(data.isStationSearch).toBe(true);
+    expect(data.stationSearchParams).toEqual({ radiusKm: 2, minPowerKw: 150 });
   });
 });

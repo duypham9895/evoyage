@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useLocale } from '@/lib/locale';
 import { hapticLight } from '@/lib/haptics';
 import EVi from '@/components/EVi';
@@ -15,6 +15,9 @@ interface EViMobileSheetProps {
   readonly isPlanning: boolean;
 }
 
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export default function EViMobileSheet({
   isOpen,
   onClose,
@@ -24,11 +27,60 @@ export default function EViMobileSheet({
   isPlanning,
 }: EViMobileSheetProps) {
   const { t } = useLocale();
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
 
+  // Move focus into the sheet on open and restore it to the trigger on close (#247)
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      wasOpenRef.current = true;
+      const frame = requestAnimationFrame(() => {
+        const root = sheetRef.current;
+        if (!root) return;
+        const preferred = root.querySelector<HTMLElement>('input:not([disabled])')
+          ?? root.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+        preferred?.focus();
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+
+    if (!isOpen && wasOpenRef.current) {
+      wasOpenRef.current = false;
+      const previous = previousFocusRef.current;
+      previousFocusRef.current = null;
+      const frame = requestAnimationFrame(() => {
+        const fallback = document.querySelector<HTMLElement>('[data-evi-fab-trigger="true"]');
+        const target = previous && previous.isConnected && previous !== document.body ? previous : fallback;
+        target?.focus();
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [isOpen]);
+
+  // Trap Tab inside the open sheet and close on Escape (#247)
   useEffect(() => {
     if (!isOpen) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && sheetRef.current) {
+        const focusable = Array.from(sheetRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+        if (focusable.length === 0) return;
+        const first = focusable[0]!;
+        const last = focusable[focusable.length - 1]!;
+        if (e.shiftKey && (document.activeElement === first || !sheetRef.current.contains(document.activeElement))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (document.activeElement === last || !sheetRef.current.contains(document.activeElement))) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
@@ -36,8 +88,11 @@ export default function EViMobileSheet({
 
   return (
     <div
+      ref={sheetRef}
       role="dialog"
       aria-modal="true"
+      aria-hidden={!isOpen || undefined}
+      inert={!isOpen || undefined}
       aria-label={t('evi_sheet_title')}
       className={`${isOpen ? 'flex' : 'hidden'} fixed inset-0 z-[800] flex-col bg-[var(--color-surface)] lg:hidden`}
     >

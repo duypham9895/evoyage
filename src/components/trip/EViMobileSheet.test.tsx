@@ -73,4 +73,30 @@ describe('EViMobileSheet', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it('traps Tab inside the open sheet and restores focus to the trigger on close (#247)', async () => {
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+    const trigger = document.createElement('button');
+    trigger.setAttribute('data-evi-fab-trigger', 'true');
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    const { rerender } = render(<EViMobileSheet {...props} isOpen={false} />);
+    rerender(<EViMobileSheet {...props} isOpen={true} />);
+
+    const closeBtn = screen.getByRole('button', { name: 'Đóng' });
+    expect(document.activeElement).toBe(closeBtn);
+
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeBtn);
+
+    rerender(<EViMobileSheet {...props} isOpen={false} />);
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.remove();
+    rafSpy.mockRestore();
+  });
 });

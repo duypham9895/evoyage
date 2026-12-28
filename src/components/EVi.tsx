@@ -6,6 +6,7 @@ import { useEVi } from '@/hooks/useEVi';
 import { useSpeechInput } from '@/hooks/useSpeechInput';
 import { hapticLight } from '@/lib/haptics';
 import type { EViParseResponse, EViTripParams } from '@/lib/evi/types';
+import { EVI_MESSAGE_MAX_CHARS } from '@/lib/evi/types';
 import { onStationAskEVi } from '@/lib/events/station-events';
 import StationCard from '@/components/StationCard';
 
@@ -27,18 +28,25 @@ interface EViProps {
 
 // ── Constants ──
 
-const FIRST_VISIT_CHIPS = [
-  'Đi Đà Lạt cuối tuần',
-  'SG ra Vũng Tàu, VF5',
-  'Hà Nội đi Đà Nẵng',
-];
+const FIRST_VISIT_CHIPS: Record<'vi' | 'en', readonly string[]> = {
+  vi: ['Đi Đà Lạt cuối tuần', 'SG ra Vũng Tàu, VF5', 'Hà Nội đi Đà Nẵng'],
+  en: ['Weekend trip to Da Lat', 'HCMC to Vung Tau, VF 5', 'Hanoi to Da Nang'],
+};
 
 /** Contextual trip suggestions based on time of day and day of week */
-const CONTEXTUAL_CHIPS: Record<string, readonly string[]> = {
-  weekend: ['Đi Đà Lạt cuối tuần', 'SG ra Vũng Tàu', 'Hà Nội đi Sa Pa'],
-  morning: ['SG đi Phan Thiết hôm nay', 'Đi Nha Trang, VF8', 'Hà Nội ra Hạ Long'],
-  evening: ['Kế hoạch đi Đà Lạt ngày mai', 'SG đi Cần Thơ', 'Đà Nẵng đi Huế'],
-  default: ['SG đi Phan Thiết', 'Hà Nội ra Hạ Long', 'Đi Nha Trang, VF8'],
+const CONTEXTUAL_CHIPS: Record<'vi' | 'en', Record<string, readonly string[]>> = {
+  vi: {
+    weekend: ['Đi Đà Lạt cuối tuần', 'SG ra Vũng Tàu', 'Hà Nội đi Sa Pa'],
+    morning: ['SG đi Phan Thiết hôm nay', 'Đi Nha Trang, VF8', 'Hà Nội ra Hạ Long'],
+    evening: ['Kế hoạch đi Đà Lạt ngày mai', 'SG đi Cần Thơ', 'Đà Nẵng đi Huế'],
+    default: ['SG đi Phan Thiết', 'Hà Nội ra Hạ Long', 'Đi Nha Trang, VF8'],
+  },
+  en: {
+    weekend: ['Weekend trip to Da Lat', 'HCMC to Vung Tau', 'Hanoi to Sa Pa'],
+    morning: ['HCMC to Phan Thiet today', 'Trip to Nha Trang, VF 8', 'Hanoi to Ha Long'],
+    evening: ['Plan Da Lat tomorrow', 'HCMC to Can Tho', 'Da Nang to Hue'],
+    default: ['HCMC to Phan Thiet', 'Hanoi to Ha Long', 'Trip to Nha Trang, VF 8'],
+  },
 };
 
 // ── Helpers ──
@@ -70,9 +78,10 @@ function buildSuggestionChips(
   isFirstVisit: boolean,
   recentTrips: readonly { start: string; end: string; vehicleName?: string | null }[],
   findStationsLabel: string,
+  locale: 'vi' | 'en',
 ): readonly SuggestionChip[] {
   if (isFirstVisit) {
-    return FIRST_VISIT_CHIPS.map((label) => ({ label, action: 'message' as const }));
+    return FIRST_VISIT_CHIPS[locale].map((label) => ({ label, action: 'message' as const }));
   }
 
   const chips: SuggestionChip[] = [];
@@ -91,7 +100,8 @@ function buildSuggestionChips(
 
   // 2. Contextual — fill remaining trip slots (up to 3 total trip chips)
   const contextKey = getContextualTimeKey();
-  const contextual = CONTEXTUAL_CHIPS[contextKey] ?? CONTEXTUAL_CHIPS.default;
+  const localeChips = CONTEXTUAL_CHIPS[locale];
+  const contextual = localeChips[contextKey] ?? localeChips.default;
   for (const label of contextual) {
     if (chips.length >= 3) break;
     if (seen.has(label)) continue;
@@ -175,18 +185,19 @@ export default function EVi({ onTripParsed, onPlanTrip, onFindNearbyStations, is
     error: speechError,
     startListening,
     stopListening,
+    clearTranscript,
   } = useSpeechInput(locale);
 
   const [inputValue, setInputValue] = useState('');
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const prevListeningRef = useRef(false);
+  const voiceTurnArmedRef = useRef(false);
 
   // ── Build suggestion chips (memoized) ──
   const findStationsLabel = t('evi_find_stations' as Parameters<typeof t>[0]);
   const suggestionChips = useMemo(
-    () => buildSuggestionChips(isFirstVisit, recentTrips, findStationsLabel),
-    [isFirstVisit, recentTrips, findStationsLabel],
+    () => buildSuggestionChips(isFirstVisit, recentTrips, findStationsLabel, locale),
+    [isFirstVisit, recentTrips, findStationsLabel, locale],
   );
 
   // ── Auto-scroll on new messages (within chat area only) ──
@@ -197,19 +208,28 @@ export default function EVi({ onTripParsed, onPlanTrip, onFindNearbyStations, is
     }
   }, [messages, state]);
 
-  // ── Send transcript when listening stops ──
+  // ── Send transcript once both listening AND Whisper processing finish (#239) ──
   useEffect(() => {
-    if (prevListeningRef.current && !isListening && transcript.trim()) {
-      sendMessage(transcript.trim(), 'voice');
+    if (isListening || isProcessing) {
+      voiceTurnArmedRef.current = true;
+      return;
     }
-    prevListeningRef.current = isListening;
-  }, [isListening, transcript, sendMessage]);
+    if (voiceTurnArmedRef.current && transcript.trim()) {
+      voiceTurnArmedRef.current = false;
+      const finalTranscript = transcript.trim();
+      clearTranscript();
+      sendMessage(finalTranscript, 'voice');
+    } else if (voiceTurnArmedRef.current && !transcript.trim()) {
+      voiceTurnArmedRef.current = false;
+    }
+  }, [isListening, isProcessing, transcript, clearTranscript, sendMessage]);
 
   // ── Handlers ──
+  const isOverLimit = inputValue.trim().length > EVI_MESSAGE_MAX_CHARS;
 
   const handleSend = useCallback(() => {
     const text = inputValue.trim();
-    if (!text) return;
+    if (!text || text.length > EVI_MESSAGE_MAX_CHARS) return;
     setInputValue('');
     sendMessage(text);
   }, [inputValue, sendMessage]);
@@ -611,6 +631,15 @@ export default function EVi({ onTripParsed, onPlanTrip, onFindNearbyStations, is
           </p>
         )}
 
+        {/* Message length limit notice (#243) */}
+        {isOverLimit && (
+          <p role="alert" className="text-xs text-[var(--color-danger)] text-center mb-2">
+            {locale === 'en'
+              ? `Messages are limited to ${EVI_MESSAGE_MAX_CHARS} characters (${inputValue.trim().length}/${EVI_MESSAGE_MAX_CHARS}).`
+              : `Tin nhắn tối đa ${EVI_MESSAGE_MAX_CHARS} ký tự (${inputValue.trim().length}/${EVI_MESSAGE_MAX_CHARS}).`}
+          </p>
+        )}
+
         <div className="flex items-center gap-2">
           {/* Mic button — subtle outlined style per DESIGN.md */}
           {isSupported && (
@@ -646,7 +675,7 @@ export default function EVi({ onTripParsed, onPlanTrip, onFindNearbyStations, is
           {/* Send button */}
           <button
             onClick={handleSend}
-            disabled={!inputValue.trim() || state === 'processing'}
+            disabled={!inputValue.trim() || isOverLimit || state === 'processing'}
             title={!inputValue.trim() ? t('evi_type_message' as Parameters<typeof t>[0]) : undefined}
             className="flex-shrink-0 w-11 h-11 flex items-center justify-center rounded-xl bg-[var(--color-accent)] text-[var(--color-background)] disabled:opacity-40 transition-opacity font-medium"
             aria-label="Send"

@@ -12,6 +12,7 @@ function isValidTab(value: string): value is DesktopSidebarTab {
 
 export function useDesktopSidebarTab() {
   const [activeTab, setActiveTab] = useState<DesktopSidebarTab>('evi');
+  const [isHydrated, setIsHydrated] = useState(false);
 
   // Restore from localStorage (SSR-safe — only runs on client)
   useEffect(() => {
@@ -21,6 +22,8 @@ export function useDesktopSidebarTab() {
       if (saved && isValidTab(saved)) setActiveTab(saved);
     } catch {
       // localStorage unavailable (SSR, private browsing, etc.)
+    } finally {
+      setIsHydrated(true);
     }
   }, []);
 
@@ -35,5 +38,5 @@ export function useDesktopSidebarTab() {
     }
   }, []);
 
-  return { activeTab, setTab } as const;
+  return { activeTab, setTab, isHydrated } as const;
 }

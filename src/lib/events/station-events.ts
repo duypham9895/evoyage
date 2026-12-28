@@ -6,6 +6,18 @@ export interface StationHighlightPayload {
   readonly stationId: string;
   readonly latitude: number;
   readonly longitude: number;
+  readonly station?: {
+    readonly id?: string;
+    readonly name: string;
+    readonly address?: string;
+    readonly maxPowerKw: number;
+    readonly connectorTypes?: readonly string[];
+    readonly provider: string;
+    readonly chargingStatus?: string | null;
+    readonly distanceKm?: number;
+    readonly isCompatible?: boolean;
+    readonly estimatedChargeTimeMin?: number | null;
+  };
 }
 
 export interface StationAskEViPayload {

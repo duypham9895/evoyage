@@ -336,4 +336,20 @@ describe('POST /api/stations/nearby — dense-city radius', () => {
 
     expect(data.stations[0]?.station.id).toBe('nearest');
   });
+
+  it('filters stations by minPowerKw when supplied (#240)', async () => {
+    mockQueryRaw.mockResolvedValue([
+      toPrismaRow(STATION_DISTRICT_1), // 150 kW
+      toPrismaRow(STATION_DISTRICT_3), // 60 kW
+    ] as never);
+
+    const res = await POST(createRequest({
+      latitude: CENTER_LAT,
+      longitude: CENTER_LNG,
+      radiusKm: 5,
+      minPowerKw: 120,
+    }));
+    const data = await res.json();
+    expect(data.stations.map((s: { station: { id: string } }) => s.station.id)).toEqual(['station-d1']);
+  });
 });
