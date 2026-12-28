@@ -61,6 +61,12 @@ jobs:
         if: github.actor == 'dependabot[bot]'
         run: echo "Skipping production DB drift check because Dependabot pull_request runs cannot access Actions secrets."
 
+      - name: Check backend-only database permissions
+        if: github.actor != 'dependabot[bot]'
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: npx prisma db execute --file prisma/security/check.sql
+
       # Lint and type check gate merges. They ran report-only (continue-on-error)
       # while a backlog existed; both reached zero errors on 2026-11-03 and were
       # promoted. eslint exits non-zero only on errors, so warnings still show in
