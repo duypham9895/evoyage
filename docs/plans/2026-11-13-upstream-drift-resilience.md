@@ -68,7 +68,12 @@ error skipped the auto-merge call and PR #175 has been open since.
 
 ## Mechanisms
 
-### M5 — Watch the publish, not the crawl *(Phase 1 — specified)*
+### M5 — Watch the publish, not the crawl *(Phase 1 — **implemented** 2026-11-13)*
+
+> Shipped as `.github/workflows/data-freshness.yml`, `scripts/check-data-freshness.ts` and the pure
+> functions in `src/lib/maintenance/data-freshness.ts`. The three checks below, the threshold and
+> all five "would have fired" dates are covered by unit tests, including replays of the recorded
+> outages; the workflow's own shell is executed under `bash` by the test suite.
 
 A separate scheduled workflow, `data-freshness.yml`, that fails when any of these is true:
 
@@ -254,7 +259,7 @@ this repository, and changing the condition requires rewriting the exact-string 
 | Phase | What | Why here |
 |---|---|---|
 | 0 | RCA Steps 0-4, 6 and 7 | restores prices; Step 6 is the auto-merge retry |
-| 1 | **M5** | covers the failure happening today; no data-shape change |
+| 1 | **M5** — **implemented 2026-11-13** | covers the failure happening today; no data-shape change |
 | 2 | M3 + M4, M2's record, schemas | the adaptive mechanism |
 | 3 | M1 | closes the parser-side silent paths |
 | 4 | S2, then S3 | S3 reads the year from where S2 puts it |
