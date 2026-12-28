@@ -29,3 +29,34 @@ describe('Playwright runner compatibility', () => {
     },
   );
 });
+
+describe('Playwright E2E server hermeticity (#276)', () => {
+  const root = resolve(__dirname, '../../..');
+  const readRoot = (file: string) => readFileSync(resolve(root, file), 'utf8');
+
+  it('builds the production bundle before running E2E in CI', () => {
+    const yaml = readRoot('.github/workflows/deploy.yml');
+    const buildIdx = yaml.indexOf('- name: Build app for E2E');
+    const e2eIdx = yaml.indexOf('- name: Run E2E tests');
+
+    expect(buildIdx).toBeGreaterThan(-1);
+    expect(e2eIdx).toBeGreaterThan(buildIdx);
+    expect(yaml.slice(buildIdx, e2eIdx)).toContain('run: npm run build');
+  });
+
+  it('runs next start in CI and passes PLAYWRIGHT_TEST=1 to webServer', () => {
+    const config = readRoot('playwright.config.ts');
+
+    expect(config).toContain("process.env.CI ? 'npm run start -- -p 3001' : 'npm run dev -- -p 3001'");
+    expect(config).toContain('reuseExistingServer: !process.env.CI');
+    expect(config).toContain("PLAYWRIGHT_TEST: '1'");
+  });
+
+  it('hides Next.js devIndicators under PLAYWRIGHT_TEST and stubs Mapbox in mockAPIs', () => {
+    const nextConfig = readRoot('next.config.ts');
+    const appHelper = readRoot('e2e/helpers/app.ts');
+
+    expect(nextConfig).toMatch(/devIndicators:\s*process\.env\.PLAYWRIGHT_TEST\s*===\s*'1'\s*\?\s*false\s*:\s*undefined/);
+    expect(appHelper).toContain("url.hostname.endsWith('.mapbox.com')");
+  });
+});

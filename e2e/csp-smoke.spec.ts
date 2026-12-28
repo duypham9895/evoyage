@@ -12,6 +12,7 @@
  * in-browser console-error check. This test makes that check part of CI.
  */
 import { expect, test, type Page, type ConsoleMessage } from 'playwright/test';
+import { mockAPIs } from './helpers/app';
 
 interface ConsoleFinding {
   readonly route: string;
@@ -51,6 +52,7 @@ test.describe('CSP smoke — pages render without violations', () => {
   test('/plan with OSM map mode', async ({ page }) => {
     const findings: ConsoleFinding[] = [];
     collectConsoleErrors(page, '/plan?map=osm', findings);
+    await mockAPIs(page);
     await page.goto('/plan?map=osm');
     // Give client components + Leaflet a beat to mount + load their chunks.
     await page.waitForLoadState('domcontentloaded');
@@ -61,6 +63,7 @@ test.describe('CSP smoke — pages render without violations', () => {
   test('/plan with Mapbox map mode', async ({ page }) => {
     const findings: ConsoleFinding[] = [];
     collectConsoleErrors(page, '/plan?map=mapbox', findings);
+    await mockAPIs(page);
     await page.goto('/plan?map=mapbox');
     await page.waitForLoadState('domcontentloaded');
     await page.waitForTimeout(2000);
@@ -94,6 +97,7 @@ test.describe('CSP smoke — required security headers', () => {
     // Minimal valid WASM module (header + version, no sections). Instantiating
     // it in-page is independent of the Mapbox token or any real .wasm asset —
     // it only proves the CSP lets the browser compile WASM at all.
+    await mockAPIs(page);
     await page.goto('/plan');
     const result = await page.evaluate(async () => {
       try {
