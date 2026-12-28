@@ -13,10 +13,13 @@ export default defineConfig({
     video: 'retain-on-failure',
   },
   webServer: {
-    command: 'npm run dev -- -p 3001',
+    command: process.env.CI ? 'npm run start -- -p 3001' : 'npm run dev -- -p 3001',
     url: baseURL,
-    reuseExistingServer: true,
+    reuseExistingServer: !process.env.CI,
     timeout: 60_000,
+    env: {
+      PLAYWRIGHT_TEST: '1',
+    },
   },
   projects: [
     // Desktop browsers

@@ -71,3 +71,6 @@ next-env.d.ts
 
 # Git worktrees (isolated branches for parallel work)
 .worktrees/
+
+# Enola local analysis cache
+.enola/

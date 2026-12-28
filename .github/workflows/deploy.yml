@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -99,6 +99,14 @@ jobs:
       - name: Install Playwright system deps (cached)
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium webkit firefox
+
+      # Build the production bundle once for E2E so Playwright exercises `next start`
+      # (no <nextjs-portal> dev overlay, no React dev-mode eval() under strict CSP,
+      # and no lazy per-route compilation races across parallel workers).
+      - name: Build app for E2E
+        run: npm run build
+        env:
+          NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN: ${{ secrets.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN || 'pk.dummy_token_for_ci_build' }}
 
       - name: Run E2E tests
         timeout-minutes: 15

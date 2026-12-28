@@ -11,6 +11,7 @@ Production cadence:
 - Energy prices: daily 03:00 AM Vietnam (`crawl-energy-prices.yml`) — commits the JSON + README markers back to the repo
 - Station crawls: daily 08:00 AM Vietnam (`crawl-stations.yml`) — VinFast + EVPower + OSM + OCM + manual + crowdsourced; auto-commits station count
 - POI warm: daily 11:00 AM Vietnam (`warm-station-pois.yml`) — pre-populates `StationPois` for top 50 stations
+- Data freshness: daily 13:00 Vietnam (`data-freshness.yml`) — fails when an `automation/` sync PR has been open more than 3 days, or when either data file on `main` has stopped changing. Watches the publish path, not the crawl: the two longest outages were green workflows plus a number that never moved
 
 **Why GHA over Vercel cron:** keeps the whole pipeline inside one source-controlled tree (`.github/workflows/`), avoids Vercel Hobby's 2-daily-cron cap, and lets long-running jobs (Playwright cookie refresh, station crawls) run on GHA-class runners with longer timeouts than Vercel functions allow.
 

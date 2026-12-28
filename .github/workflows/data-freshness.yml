@@ -1,0 +1,114 @@
+name: Data Freshness
+
+# Watches the publish path, not the crawl. Every other alert here fires when a
+# job fails; the two longest outages this repo had were green workflows plus a
+# number that never moved (sync PRs #48/#49 open 154 days, PR #175 open after a
+# transient GraphQL error skipped its auto-merge). M5 of
+# docs/plans/2026-11-13-upstream-drift-resilience.md.
+#
+# Reads `main`, not the live site: a merge that lands and never deploys is
+# invisible to this check.
+
+on:
+  schedule:
+    # 06:00 UTC (13:00 Vietnam), after both crawls normally finish: they are
+    # scheduled at 01:00 and 03:00 UTC. Scheduled runs in this repo actually
+    # start 4.5-8 h after their cron time, so this one lands around 10:30-14:00
+    # UTC — and that delay is why the threshold cannot usefully go below about
+    # a day.
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      threshold_days:
+        description: 'Age in days that counts as stale (0 proves the check can go red)'
+        type: number
+        default: 3
+
+# Top level, column 0, two-space entries: scheduled-workflow-health.test.ts
+# matches /^permissions:\n((?: {2}.*\n)+)/m, so a job-level block would make it
+# fail with a message that does not name the cause.
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+concurrency:
+  group: data-freshness
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The gh call lives here, not in the script, so the script stays pure
+      # enough to drive from a test. Causes go to a file the alert step reads;
+      # if this step dies before writing one, the alert says so explicitly
+      # rather than posting an empty cause.
+      - name: Check data freshness
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          THRESHOLD_DAYS: ${{ inputs.threshold_days }}
+        run: |
+          set -eo pipefail
+          # Not `${{ inputs.threshold_days || 3 }}`: an explicit 0 is falsy in
+          # an Actions expression and would silently become 3.
+          threshold="${THRESHOLD_DAYS:-3}"
+          gh pr list --state open --limit 200 --json number,headRefName,createdAt \
+            > "${RUNNER_TEMP}/open-prs.json"
+          npx tsx scripts/check-data-freshness.ts \
+            --prs="${RUNNER_TEMP}/open-prs.json" \
+            --out="${RUNNER_TEMP}/freshness-causes.txt" \
+            --threshold-days="${threshold}"
+
+      # Finding C of docs/bugs/2026-11-01-p2-cron-silent-noops-and-observability.md:
+      # one issue per workflow, a comment per further scheduled failure.
+      - name: Open or update failure issue
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW_NAME: ${{ github.workflow }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Scheduled workflow failing: ${WORKFLOW_NAME}"
+          causes="${RUNNER_TEMP}/freshness-causes.txt"
+          captured=""
+          if [ -s "$causes" ]; then
+            # Same handling as the crawl workflows: this repo is public and the
+            # quote is posted through the API, where the runner's secret masking
+            # does not apply. Redact anything that can carry a credential, cap
+            # each line, and strip backticks so no cause line can close the code
+            # fence below (a branch name may contain them). The sed runs ONLY on
+            # the cause lines — never on RUN_URL.
+            captured=$(sed -E -e 's#postgres(ql)?://[^[:space:]]*#<redacted-db-url>#g' \
+                              -e 's#(https?)://[^/@[:space:]]*:[^@[:space:]]*@[^[:space:]]*#\1://<redacted-credentials>#g' \
+                              -e 's/`//g' "$causes" | cut -c1-400)
+          fi
+          if [ -z "$captured" ]; then
+            # Without this, M5 failing for its own reasons (a permissions
+            # mistake, a gh 403) is indistinguishable from M5 reporting a real
+            # stall — which is the whole point of naming the cause.
+            captured="the freshness check itself failed before it could report a cause"
+          fi
+          body=$(printf 'Data has stopped publishing. Causes:\n\n```\n%s\n```\n\n%s' "$captured" "${RUN_URL}")
+
+          issue=$(gh issue list --state open --search "\"${title}\" in:title" --json number,title \
+            --jq "map(select(.title == \"${title}\")) | .[0].number // \"\"")
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body" --label needs-triage \
+              || gh issue create --title "$title" --body "$body"
+          fi

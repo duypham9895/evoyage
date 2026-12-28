@@ -1,85 +1,27 @@
 /**
  * Behavioural tests for the shell in the two crawl workflows.
  *
- * The `run:` text is extracted from the real YAML (same string-slicing approach
- * as deploy-quality-gates.test.ts — no YAML dependency) and executed with
- * `bash -e`, the shell GitHub Actions uses, against stub `gh`, `git` and
- * `sleep` on PATH. Until now every claim about these steps rested on a human
- * running them by hand in a scratch directory; these are the same traces, run
- * by the required check.
- *
- * ONE transformation is applied to the extracted text: Actions expressions
- * (`${{ … }}`) are replaced with a placeholder, because bash cannot parse them.
- * Nothing else is rewritten.
+ * The real `run:` text is extracted from the YAML and executed with `bash -e`,
+ * the shell GitHub Actions uses, against stub `gh`, `git`, `sleep` and `node`
+ * on PATH. Until this file existed every claim about these steps rested on a
+ * human running them by hand in a scratch directory; these are the same traces,
+ * run by the required check. The harness lives in ./helpers/workflow-step-runner.
  */
 import { describe, it, expect, afterEach } from 'vitest';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync, mkdirSync, chmodSync, existsSync } from 'fs';
-import { spawnSync } from 'child_process';
-import { resolve, join } from 'path';
-import { tmpdir } from 'os';
+import { writeFileSync } from 'fs';
+import { join } from 'path';
+import {
+  hasBash,
+  workflow,
+  runBlock,
+  workspace,
+  cleanupWorkspaces,
+  stub,
+  runStep,
+  log,
+} from './helpers/workflow-step-runner';
 
-const root = resolve(__dirname, '../../..');
-const workflow = (file: string) =>
-  readFileSync(resolve(root, '.github/workflows', file), 'utf8');
-
-const BASH = '/bin/bash';
-const hasBash = existsSync(BASH);
-
-/** The dedented body of a step's `run:` block, with Actions expressions stubbed. */
-function runBlock(yml: string, stepName: string): string {
-  const start = yml.indexOf(`- name: ${stepName}\n`);
-  expect(start, `step "${stepName}" exists`).toBeGreaterThanOrEqual(0);
-  const next = yml.indexOf('\n      - name: ', start + 1);
-  const step = yml.slice(start, next === -1 ? undefined : next);
-  const runAt = step.indexOf('run: |');
-  expect(runAt, `step "${stepName}" has a run block`).toBeGreaterThanOrEqual(0);
-  const lines = step.slice(step.indexOf('\n', runAt) + 1).split('\n');
-  const indent = Math.min(
-    ...lines.filter((l) => l.trim() !== '').map((l) => l.length - l.trimStart().length),
-  );
-  return lines
-    .map((l) => l.slice(indent))
-    .join('\n')
-    .replace(/\$\{\{[^}]*\}\}/g, 'owner/repo');
-}
-
-const dirs: string[] = [];
-function workspace(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'evoyage-wf-'));
-  dirs.push(dir);
-  mkdirSync(join(dir, 'bin'));
-  return dir;
-}
-
-function stub(dir: string, name: string, body: string): void {
-  const path = join(dir, 'bin', name);
-  writeFileSync(path, `#!/bin/bash\n${body}\n`, 'utf8');
-  chmodSync(path, 0o755);
-}
-
-function runStep(
-  dir: string,
-  script: string,
-  env: Record<string, string> = {},
-): { status: number; stdout: string; stderr: string } {
-  writeFileSync(join(dir, 'step.sh'), script, 'utf8');
-  const result = spawnSync(BASH, ['-e', join(dir, 'step.sh')], {
-    cwd: dir,
-    env: {
-      NODE_ENV: 'test',
-      PATH: `${join(dir, 'bin')}:${process.env.PATH ?? ''}`,
-      HOME: dir,
-      RUNNER_TEMP: dir,
-      ...env,
-    },
-    encoding: 'utf8',
-  });
-  return { status: result.status ?? -1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
-}
-
-afterEach(() => {
-  while (dirs.length) rmSync(dirs.pop() as string, { recursive: true, force: true });
-});
+afterEach(cleanupWorkspaces);
 
 /**
  * `gh` stub. GH_MODE drives `pr create`; every call is appended to calls.log so
@@ -134,9 +76,6 @@ const PR_STEPS: ReadonlyArray<readonly [string, string]> = [
   ['crawl-energy-prices.yml', 'Open energy-prices sync PR'],
   ['crawl-stations.yml', 'Open station-stats sync PR'],
 ];
-
-const log = (dir: string, name: string) =>
-  existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '';
 
 describe.skipIf(!hasBash)('crawl workflows: the PR step under bash -e', () => {
   it.each(PR_STEPS)('%s / %s arms auto-merge with the URL gh printed', (file, name) => {
@@ -323,5 +262,3 @@ describe.skipIf(!hasBash)('crawl workflows: the failure-issue step under bash -e
     expect(log(dir, 'body.txt')).toContain('no error line captured');
   });
 });
-
-export { runBlock };

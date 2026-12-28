@@ -170,6 +170,8 @@ export default function FeedbackModal({
     return Object.keys(errors).length === 0;
   }, [description, email, category, proposedLatitude, proposedLongitude, t]);
 
+  const showStationName = category === 'STATION_DATA_ERROR' || category === 'MISSING_STATION';
+
   const handleSubmit = useCallback(async () => {
     if (!category || !validate()) return;
 
@@ -189,14 +191,19 @@ export default function FeedbackModal({
           category,
           description: description.trim(),
           email: email.trim() || undefined,
-          name: name.trim() || undefined,
-          phone: phone.trim() || undefined,
-          stationId: stationContext?.stationId || undefined,
-          stationName: stationName.trim() || undefined,
-          stepsToReproduce: stepsToReproduce.trim() || undefined,
-          useCase: useCase.trim() || undefined,
-          correctInfo: correctInfo.trim() || undefined,
-          rating,
+          // Back keeps drafts in memory. Only send fields from the current form.
+          ...(category === 'CONTACT_SUPPORT' && {
+            name: name.trim() || undefined,
+            phone: phone.trim() || undefined,
+          }),
+          ...(category === 'STATION_DATA_ERROR' && {
+            stationId: stationContext?.stationId || undefined,
+            correctInfo: correctInfo.trim() || undefined,
+          }),
+          ...(showStationName && { stationName: stationName.trim() || undefined }),
+          ...(category === 'REPORT_ISSUE' && { stepsToReproduce: stepsToReproduce.trim() || undefined }),
+          ...(category === 'REQUEST_FEATURE' && { useCase: useCase.trim() || undefined }),
+          ...(category === 'ROUTE_FEEDBACK' && { rating }),
           proposedLatitude:
             category === 'MISSING_STATION' && proposedLatitude.trim()
               ? parseCoordinate(proposedLatitude)
@@ -209,7 +216,7 @@ export default function FeedbackModal({
             category === 'MISSING_STATION' && proposedProvider.trim()
               ? proposedProvider.trim()
               : undefined,
-          imageUrl: imageUrl ?? undefined,
+          ...(UPLOAD_CATEGORIES.has(category) && { imageUrl: imageUrl ?? undefined }),
           pageUrl: window.location.href,
           userAgent: navigator.userAgent,
           viewport: `${window.innerWidth}x${window.innerHeight}`,
@@ -250,7 +257,7 @@ export default function FeedbackModal({
     }
   }, [
     category, description, email, name, phone, stationContext,
-    stationName, stepsToReproduce, useCase, correctInfo, rating,
+    showStationName, stationName, stepsToReproduce, useCase, correctInfo, rating,
     proposedLatitude, proposedLongitude, proposedProvider, imageUrl,
     honeypot, validate, t,
   ]);
@@ -374,7 +381,7 @@ export default function FeedbackModal({
               </div>
 
               {/* Station name (STATION_DATA_ERROR or MISSING_STATION) */}
-              {(category === 'STATION_DATA_ERROR' || category === 'MISSING_STATION') && (
+              {showStationName && (
                 <div>
                   <label htmlFor="fb-station" className="block text-sm font-medium text-[var(--color-foreground)] mb-1.5">
                     {t('feedback_field_station')}

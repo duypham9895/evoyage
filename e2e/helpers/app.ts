@@ -16,6 +16,40 @@ const ONE_PX_PNG = Buffer.from(
  * Uses page.route() to intercept fetch requests at the browser level.
  */
 export async function mockAPIs(page: Page): Promise<void> {
+  // Stub Mapbox style & telemetry endpoints so dummy `pk.*` tokens in CI/local
+  // never hit api.mapbox.com over the network or emit 403 console errors.
+  await page.route(
+    (url) => url.hostname === 'mapbox.com' || url.hostname.endsWith('.mapbox.com'),
+    (route) => {
+      const { hostname, pathname } = new URL(route.request().url());
+      if (hostname === 'api.mapbox.com' && pathname.startsWith('/styles/v1/')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify({
+            version: 8,
+            name: 'eVoyage E2E fixture',
+            sources: {},
+            layers: [],
+          }),
+        });
+      }
+      if (route.request().method() === 'POST') {
+        return route.fulfill({
+          status: 204,
+          headers: { 'access-control-allow-origin': '*' },
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: '{}',
+      });
+    },
+  );
+
   // Nominatim geocoding (external API called from client)
   // Return query-aware results: Da Lat searches get Da Lat, everything else gets HCM
   // Leaflet fallback basemap tiles: serve a 1x1 PNG so E2E never hits the
