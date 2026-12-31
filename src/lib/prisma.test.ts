@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import net from 'node:net';
 import path from 'node:path';
+import { inspect } from 'node:util';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createPrismaClient, resolveSslConfig } from './prisma';
@@ -39,6 +41,100 @@ describe('createPrismaClient', () => {
     await expect(client.$queryRaw`SELECT 1`).rejects.toThrow('DATABASE_URL is not set');
     await expect(client.$transaction([client.eVVehicle.findMany()])).rejects.toThrow('DATABASE_URL is not set');
     await expect(createPrismaClient('   ').$connect()).rejects.toThrow('DATABASE_URL is not set');
+  });
+});
+
+describe('missing DATABASE_URL lazy proxy (#142)', () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.restoreAllMocks();
+  });
+
+  async function importWithEnv(value: string | undefined) {
+    const globalForPrisma = globalThis as { prisma?: unknown };
+    const prevGlobal = globalForPrisma.prisma;
+    const prevEnv = process.env.DATABASE_URL;
+    try {
+      delete globalForPrisma.prisma;
+      if (value === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = value;
+      vi.resetModules();
+      const adapterMod = await import('@prisma/adapter-pg');
+      const pgSpy = vi.spyOn(adapterMod, 'PrismaPg');
+      const mod = await import('./prisma');
+      return { mod, pgCalled: pgSpy.mock.calls.length };
+    } finally {
+      if (prevEnv === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = prevEnv;
+      if (prevGlobal === undefined) delete globalForPrisma.prisma;
+      else globalForPrisma.prisma = prevGlobal;
+    }
+  }
+
+  it.each([
+    ['unset', undefined],
+    ['empty string', ''],
+    ['whitespace only', '   \t\n  '],
+  ])('imports cleanly without throwing or acting as a Thenable when DATABASE_URL is %s', async (_label, envValue) => {
+    const { mod, pgCalled } = await importWithEnv(envValue);
+    expect(pgCalled).toBe(0);
+    const asRecord = mod.prisma as unknown as Record<string | symbol, unknown>;
+    expect(asRecord.then).toBeUndefined();
+    const resolved = await Promise.resolve(mod.prisma);
+    expect(resolved).toBe(mod.prisma);
+    await expect(mod.prisma.$disconnect()).resolves.toBeUndefined();
+  });
+
+  it('guards Symbol and Node/Next inspection properties on client and model delegates', () => {
+    const client = createPrismaClient('');
+    const root = client as unknown as Record<string | symbol, unknown>;
+    const delegate = client.chargingStation as unknown as Record<string | symbol, unknown>;
+    const inspectSymbol = Symbol.for('nodejs.util.inspect.custom');
+
+    for (const target of [root, delegate]) {
+      expect(target.then).toBeUndefined();
+      expect(target.toJSON).toBeUndefined();
+      expect(target.$$typeof).toBeUndefined();
+      expect(target.__esModule).toBeUndefined();
+      expect(target[Symbol.toStringTag]).toBeUndefined();
+      expect(target[Symbol.iterator]).toBeUndefined();
+      expect(target[Symbol.toPrimitive]).toBeUndefined();
+      expect(target[inspectSymbol]).toBeUndefined();
+    }
+
+    expect(() => inspect(client)).not.toThrow();
+    expect(() => String(client)).not.toThrow();
+    expect(() => JSON.stringify(client)).not.toThrow();
+    expect(() => JSON.stringify(client.chargingStation)).not.toThrow();
+  });
+
+  it('rejects first DB operations with DATABASE_URL is not set and makes zero TCP socket attempts', async () => {
+    vi.mocked(PrismaPg).mockClear();
+    const connectSpy = vi.spyOn(net.Socket.prototype, 'connect');
+    try {
+      const client = createPrismaClient('');
+      const interactiveCb = vi.fn(async () => 'should-not-run');
+      const queryRawTyped = (client as unknown as { $queryRawTyped: () => Promise<unknown> }).$queryRawTyped;
+
+      await expect(client.chargingStation.findMany()).rejects.toThrow('DATABASE_URL is not set');
+      await expect(client.eVVehicle.findMany()).rejects.toThrow('DATABASE_URL is not set');
+      await expect(client.$connect()).rejects.toThrow('DATABASE_URL is not set');
+      await expect(client.$queryRaw`SELECT 1`).rejects.toThrow('DATABASE_URL is not set');
+      await expect(client.$queryRawUnsafe('SELECT 1')).rejects.toThrow('DATABASE_URL is not set');
+      await expect(client.$executeRaw`SELECT 1`).rejects.toThrow('DATABASE_URL is not set');
+      await expect(client.$executeRawUnsafe('SELECT 1')).rejects.toThrow('DATABASE_URL is not set');
+      await expect(queryRawTyped()).rejects.toThrow('DATABASE_URL is not set');
+      await expect(
+        client.$transaction([client.chargingStation.findMany(), client.eVVehicle.count()]),
+      ).rejects.toThrow('DATABASE_URL is not set');
+      await expect(client.$transaction(interactiveCb)).rejects.toThrow('DATABASE_URL is not set');
+
+      expect(interactiveCb).not.toHaveBeenCalled();
+      expect(PrismaPg).not.toHaveBeenCalled();
+      expect(connectSpy).not.toHaveBeenCalled();
+    } finally {
+      connectSpy.mockRestore();
+    }
   });
 });
 

@@ -592,3 +592,28 @@ describe('POST /api/route route cache must not serve cross-border routes', () =>
     expect(plan.warnings.some((w: { type: string }) => w.type === 'ROUTE_LEAVES_VIETNAM')).toBe(false);
   });
 });
+
+describe('POST /api/route — missing DATABASE_URL handling (#142)', () => {
+  it('logs DATABASE_URL is not set server-side and returns safe 500 JSON when vehicle lookup fails', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(prisma.eVVehicle.findUnique).mockRejectedValueOnce(new Error('DATABASE_URL is not set'));
+
+    try {
+      const res = await POST(new NextRequest('http://localhost/api/route', {
+        method: 'POST',
+        body: JSON.stringify(VF3_BODY),
+        headers: { 'content-type': 'application/json' },
+      }));
+      expect(res.status).toBe(500);
+      const text = await res.text();
+      expect(JSON.parse(text)).toEqual({ error: 'Route calculation failed. Please try again.' });
+      expect(text).not.toContain('DATABASE_URL');
+      expect(errSpy).toHaveBeenCalledWith(
+        'Route calculation error:',
+        expect.objectContaining({ message: 'DATABASE_URL is not set' }),
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+});

@@ -367,4 +367,20 @@ describe('GET /api/stations/[id]/amenities — tiered radius', () => {
     expect(JSON.parse(created.poisJson).failure).toBeUndefined();
     expect(created.expiresAt.getTime() - Date.now()).toBeGreaterThan(29 * 24 * 60 * 60 * 1000);
   });
+
+  it('logs DATABASE_URL is not set server-side and returns safe 500 JSON on DB failure (#142)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockFindStation.mockRejectedValueOnce(new Error('DATABASE_URL is not set'));
+
+    try {
+      const res = await GET(buildRequest(), PARAMS);
+      expect(res.status).toBe(500);
+      const text = await res.text();
+      expect(JSON.parse(text)).toEqual({ error: 'Failed to load station amenities' });
+      expect(text).not.toContain('DATABASE_URL');
+      expect(errSpy).toHaveBeenCalledWith('[amenities] Database error:', 'DATABASE_URL is not set');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });

@@ -97,23 +97,23 @@ export async function POST(
   }
 
   // 4. Make sure the station exists before recording a report against it.
-  const station = await prisma.chargingStation.findUnique({
-    where: { id: stationId },
-    select: { id: true },
-  });
-
-  if (!station) {
-    return NextResponse.json(
-      { success: false, error: 'STATION_NOT_FOUND' },
-      { status: 404 },
-    );
-  }
-
   // 5. Persist the report. Trim user-agent so we don't store enormous headers.
   const userAgentHeader = request.headers.get('user-agent');
   const userAgent = userAgentHeader ? userAgentHeader.slice(0, 500) : null;
 
   try {
+    const station = await prisma.chargingStation.findUnique({
+      where: { id: stationId },
+      select: { id: true },
+    });
+
+    if (!station) {
+      return NextResponse.json(
+        { success: false, error: 'STATION_NOT_FOUND' },
+        { status: 404 },
+      );
+    }
+
     const reportedAt = new Date();
 
     await prisma.stationStatusReport.create({
@@ -140,7 +140,7 @@ export async function POST(
       { status: 201 },
     );
   } catch (err) {
-    console.error('[station-status-report] Database error:', err);
+    console.error('[station-status-report] Database error:', err instanceof Error ? err.message : err);
     return NextResponse.json(
       { success: false, error: 'INTERNAL_ERROR' },
       { status: 500 },

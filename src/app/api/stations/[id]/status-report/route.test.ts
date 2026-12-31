@@ -186,6 +186,21 @@ describe('POST /api/stations/[id]/status-report', () => {
     errSpy.mockRestore();
   });
 
+  it('logs DATABASE_URL is not set server-side and returns safe 500 JSON when station lookup fails (#142)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockFindStation.mockRejectedValueOnce(new Error('DATABASE_URL is not set'));
+    try {
+      const res = await POST(buildRequest({ status: 'WORKING' }), PARAMS);
+      expect(res.status).toBe(500);
+      const text = await res.text();
+      expect(JSON.parse(text)).toEqual({ success: false, error: 'INTERNAL_ERROR' });
+      expect(text).not.toContain('DATABASE_URL');
+      expect(errSpy).toHaveBeenCalledWith('[station-status-report] Database error:', 'DATABASE_URL is not set');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
   it('uses the configured 5-per-minute rate limit', async () => {
     await POST(buildRequest({ status: 'WORKING' }), PARAMS);
     expect(mockCheckRateLimit).toHaveBeenCalledWith(

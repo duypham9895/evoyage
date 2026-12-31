@@ -96,19 +96,29 @@ export async function GET(request: NextRequest) {
     }
 
     // Nearest-to-centre first, so the 500 cap drops the far rows, not the near ones.
-    stations = await findStationsInBoxNearest({
-      minLat, maxLat, minLng, maxLng,
-      center: { lat: (minLat + maxLat) / 2, lng: (minLng + maxLng) / 2 },
-      vinFastOnly: where.isVinFastOnly as boolean | undefined,
-      provider,
-      limit: 500,
-    });
+    try {
+      stations = await findStationsInBoxNearest({
+        minLat, maxLat, minLng, maxLng,
+        center: { lat: (minLat + maxLat) / 2, lng: (minLng + maxLng) / 2 },
+        vinFastOnly: where.isVinFastOnly as boolean | undefined,
+        provider,
+        limit: 500,
+      });
+    } catch (err) {
+      console.error('[stations] Database error:', err instanceof Error ? err.message : err);
+      return NextResponse.json({ error: 'Failed to load stations' }, { status: 500 });
+    }
   } else {
-    stations = await prisma.chargingStation.findMany({
-      where,
-      orderBy: { name: 'asc' },
-      take: 500,
-    });
+    try {
+      stations = await prisma.chargingStation.findMany({
+        where,
+        orderBy: { name: 'asc' },
+        take: 500,
+      });
+    } catch (err) {
+      console.error('[stations] Database error:', err instanceof Error ? err.message : err);
+      return NextResponse.json({ error: 'Failed to load stations' }, { status: 500 });
+    }
   }
 
   // Parse JSON string fields back to arrays

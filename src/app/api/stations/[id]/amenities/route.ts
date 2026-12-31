@@ -42,51 +42,56 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     );
   }
 
-  const station = await prisma.chargingStation.findUnique({
-    where: { id: stationId },
-    select: { latitude: true, longitude: true },
-  });
-  if (!station) {
-    return NextResponse.json({ error: 'Station not found' }, { status: 404 });
-  }
-
-  // Cache hit (with schema-version match) → short-circuit
-  const cached = await prisma.stationPois.findUnique({ where: { stationId } });
-  if (cached && cached.expiresAt > new Date()) {
-    const hit = readCachedPois(cached.poisJson);
-    if (hit) {
-      return NextResponse.json({
-        pois: hit.rows,
-        cachedAt: cached.fetchedAt.toISOString(),
-        fromCache: true,
-        ...(hit.failure ? { error: hit.failure } : {}),
-      });
-    }
-    // Schema mismatch → fall through to refetch (and overwrite the row).
-  }
-
-  // Stage 1 walk band, Stage 2 drive band (see station-pois.ts).
-  let result: AmenityFetchResult;
   try {
-    result = await fetchAmenityRows(station.latitude, station.longitude, OVERPASS_OPTIONS);
+    const station = await prisma.chargingStation.findUnique({
+      where: { id: stationId },
+      select: { latitude: true, longitude: true },
+    });
+    if (!station) {
+      return NextResponse.json({ error: 'Station not found' }, { status: 404 });
+    }
+
+    // Cache hit (with schema-version match) → short-circuit
+    const cached = await prisma.stationPois.findUnique({ where: { stationId } });
+    if (cached && cached.expiresAt > new Date()) {
+      const hit = readCachedPois(cached.poisJson);
+      if (hit) {
+        return NextResponse.json({
+          pois: hit.rows,
+          cachedAt: cached.fetchedAt.toISOString(),
+          fromCache: true,
+          ...(hit.failure ? { error: hit.failure } : {}),
+        });
+      }
+      // Schema mismatch → fall through to refetch (and overwrite the row).
+    }
+
+    // Stage 1 walk band, Stage 2 drive band (see station-pois.ts).
+    let result: AmenityFetchResult;
+    try {
+      result = await fetchAmenityRows(station.latitude, station.longitude, OVERPASS_OPTIONS);
+    } catch (err) {
+      return overpassFallback(stationId, cached, err);
+    }
+
+    const { rows: allRows, failure } = result;
+    const expiresAt = cacheExpiresAt(failure);
+    await prisma.stationPois.upsert({
+      where: { stationId },
+      create: { stationId, poisJson: envelope(allRows, failure), expiresAt },
+      update: { poisJson: envelope(allRows, failure), fetchedAt: new Date(), expiresAt },
+    });
+
+    return NextResponse.json({
+      pois: allRows,
+      cachedAt: new Date().toISOString(),
+      fromCache: false,
+      ...(failure ? { error: failure } : {}),
+    });
   } catch (err) {
-    return overpassFallback(stationId, cached, err);
+    console.error('[amenities] Database error:', err instanceof Error ? err.message : err);
+    return NextResponse.json({ error: 'Failed to load station amenities' }, { status: 500 });
   }
-
-  const { rows: allRows, failure } = result;
-  const expiresAt = cacheExpiresAt(failure);
-  await prisma.stationPois.upsert({
-    where: { stationId },
-    create: { stationId, poisJson: envelope(allRows, failure), expiresAt },
-    update: { poisJson: envelope(allRows, failure), fetchedAt: new Date(), expiresAt },
-  });
-
-  return NextResponse.json({
-    pois: allRows,
-    cachedAt: new Date().toISOString(),
-    fromCache: false,
-    ...(failure ? { error: failure } : {}),
-  });
 }
 
 async function overpassFallback(

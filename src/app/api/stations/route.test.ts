@@ -395,3 +395,41 @@ describe('GET /api/stations — dense-city radius box', () => {
     expect(data.stations.map((s: { id: string }) => s.id)).toContain('nearest');
   });
 });
+
+describe('GET /api/stations — missing DATABASE_URL handling (#142)', () => {
+  it('logs DATABASE_URL is not set server-side and returns safe 500 JSON on no-bounds query', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockFindMany.mockRejectedValueOnce(new Error('DATABASE_URL is not set'));
+
+    try {
+      const res = await GET(makeRequest());
+      expect(res.status).toBe(500);
+      const text = await res.text();
+      expect(JSON.parse(text)).toEqual({ error: 'Failed to load stations' });
+      expect(text).not.toContain('DATABASE_URL');
+      expect(text).not.toContain('postgresql://');
+      expect(text).not.toContain('at ');
+      expect(errSpy).toHaveBeenCalledWith('[stations] Database error:', 'DATABASE_URL is not set');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('logs DATABASE_URL is not set server-side and returns safe 500 JSON on bounds query', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockQueryRaw.mockRejectedValueOnce(new Error('DATABASE_URL is not set'));
+
+    try {
+      const res = await GET(makeRequest('?bounds=10.7,106.6,10.8,106.8'));
+      expect(res.status).toBe(500);
+      const text = await res.text();
+      expect(JSON.parse(text)).toEqual({ error: 'Failed to load stations' });
+      expect(text).not.toContain('DATABASE_URL');
+      expect(text).not.toContain('postgresql://');
+      expect(text).not.toContain('at ');
+      expect(errSpy).toHaveBeenCalledWith('[stations] Database error:', 'DATABASE_URL is not set');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+});

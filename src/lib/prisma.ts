@@ -46,19 +46,22 @@ export function stripSslParams(connectionString: string): string {
 // return a lazy proxy instead of letting pg dial 127.0.0.1:5432. Must not throw
 // at module import or `next build` breaks.
 const MISSING_DB_URL_ERROR = 'DATABASE_URL is not set';
+const NON_QUERY_PROPS = new Set<string | symbol>(['then', 'toJSON', '$$typeof', '__esModule']);
 
 function createMissingEnvPrismaProxy(): PrismaClient {
   const reject = () => Promise.reject(new Error(MISSING_DB_URL_ERROR));
   const delegate = new Proxy({}, {
-    get(_target, prop) {
-      if (prop === 'then' || typeof prop === 'symbol') return undefined;
+    get(target, prop) {
+      if (typeof prop === 'symbol' || NON_QUERY_PROPS.has(prop)) return undefined;
+      if (prop in Object.prototype) return Reflect.get(target, prop);
       return reject;
     },
   });
 
   return new Proxy({}, {
-    get(_target, prop) {
-      if (prop === 'then' || typeof prop === 'symbol') return undefined;
+    get(target, prop) {
+      if (typeof prop === 'symbol' || NON_QUERY_PROPS.has(prop)) return undefined;
+      if (prop in Object.prototype) return Reflect.get(target, prop);
       if (prop === '$disconnect') return async () => {};
       if (prop === '$transaction') {
         return (arg?: unknown) => {
@@ -71,16 +74,7 @@ function createMissingEnvPrismaProxy(): PrismaClient {
           return reject();
         };
       }
-      if (
-        prop === '$connect' ||
-        prop === '$queryRaw' ||
-        prop === '$executeRaw' ||
-        prop === '$queryRawUnsafe' ||
-        prop === '$executeRawUnsafe' ||
-        prop === '$extends' ||
-        prop === '$on' ||
-        prop === '$use'
-      ) {
+      if (typeof prop === 'string' && prop.startsWith('$')) {
         return reject;
       }
       return delegate;

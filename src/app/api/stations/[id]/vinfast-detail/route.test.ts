@@ -114,4 +114,18 @@ describe('GET /api/stations/[id]/vinfast-detail — rate limiting', () => {
       vinfastDetailLimiter,
     );
   });
+
+  it('logs DATABASE_URL is not set server-side and returns safe 500 SSE on station lookup failure (#142)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockFindStation.mockRejectedValueOnce(new Error('DATABASE_URL is not set'));
+    try {
+      const { status, body } = await callRoute(CRAWLER_ID);
+      expect(status).toBe(500);
+      expect(body).toContain('INTERNAL_ERROR');
+      expect(body).not.toContain('DATABASE_URL');
+      expect(errSpy).toHaveBeenCalledWith('[vinfast-detail] Database error:', 'DATABASE_URL is not set');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });
