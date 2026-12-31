@@ -127,4 +127,19 @@ describe('PATCH /api/admin/feedback/[id]', () => {
     expect(res.status).toBe(400);
     expect(data.error).toBe('invalid_body');
   });
+
+  it('logs DATABASE_URL is not set server-side and returns safe 500 JSON on DB failure (#142)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    findUniqueMock.mockRejectedValueOnce(new Error('DATABASE_URL is not set'));
+    try {
+      const res = await PATCH(makeRequest({ status: 'RESOLVED' }), PARAMS);
+      expect(res.status).toBe(500);
+      const text = await res.text();
+      expect(JSON.parse(text)).toEqual({ error: 'internal_error' });
+      expect(text).not.toContain('DATABASE_URL');
+      expect(errSpy).toHaveBeenCalledWith('[admin/feedback] Database error:', 'DATABASE_URL is not set');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });

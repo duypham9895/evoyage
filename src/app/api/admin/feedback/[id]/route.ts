@@ -40,25 +40,30 @@ export async function PATCH(
     );
   }
 
-  const existing = await prisma.feedback.findUnique({ where: { id }, select: { status: true } });
-  if (!existing) {
-    return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  try {
+    const existing = await prisma.feedback.findUnique({ where: { id }, select: { status: true } });
+    if (!existing) {
+      return NextResponse.json({ error: 'not_found' }, { status: 404 });
+    }
+
+    const nextStatus = parsed.data.status;
+    const updated = await prisma.feedback.update({
+      where: { id },
+      data: {
+        status: nextStatus,
+        resolvedAt:
+          nextStatus === 'RESOLVED'
+            ? new Date()
+            : nextStatus === 'NEW' || nextStatus === 'IN_REVIEW'
+              ? null
+              : undefined,
+      },
+      select: { id: true, status: true, resolvedAt: true, updatedAt: true },
+    });
+
+    return NextResponse.json({ ok: true, ...updated });
+  } catch (err) {
+    console.error('[admin/feedback] Database error:', err instanceof Error ? err.message : err);
+    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
   }
-
-  const nextStatus = parsed.data.status;
-  const updated = await prisma.feedback.update({
-    where: { id },
-    data: {
-      status: nextStatus,
-      resolvedAt:
-        nextStatus === 'RESOLVED'
-          ? new Date()
-          : nextStatus === 'NEW' || nextStatus === 'IN_REVIEW'
-            ? null
-            : undefined,
-    },
-    select: { id: true, status: true, resolvedAt: true, updatedAt: true },
-  });
-
-  return NextResponse.json({ ok: true, ...updated });
 }

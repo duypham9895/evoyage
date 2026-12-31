@@ -42,9 +42,18 @@ export async function GET(
     );
   }
 
-  const station = await prisma.chargingStation.findUnique({
-    where: { id: stationId },
-  });
+  let station;
+  try {
+    station = await prisma.chargingStation.findUnique({
+      where: { id: stationId },
+    });
+  } catch (err) {
+    console.error('[vinfast-detail] Database error:', err instanceof Error ? err.message : err);
+    return new Response(sseEvent({ stage: 'error', code: 'INTERNAL_ERROR' }), {
+      status: 500,
+      headers: sseHeaders(),
+    });
+  }
 
   if (!station) {
     return new Response(sseEvent({ stage: 'error', code: 'NOT_FOUND' }), {

@@ -353,3 +353,22 @@ describe('POST /api/stations/nearby — dense-city radius', () => {
     expect(data.stations.map((s: { station: { id: string } }) => s.station.id)).toEqual(['station-d1']);
   });
 });
+
+describe('POST /api/stations/nearby — missing DATABASE_URL handling (#142)', () => {
+  it('logs DATABASE_URL is not set server-side and returns safe 500 JSON', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockQueryRaw.mockRejectedValueOnce(new Error('DATABASE_URL is not set'));
+
+    try {
+      const res = await POST(createRequest({ latitude: CENTER_LAT, longitude: CENTER_LNG, radiusKm: 5 }));
+      expect(res.status).toBe(500);
+      const text = await res.text();
+      expect(JSON.parse(text)).toEqual({ error: 'Failed to load nearby stations' });
+      expect(text).not.toContain('DATABASE_URL');
+      expect(text).not.toContain('postgresql://');
+      expect(errSpy).toHaveBeenCalledWith('[stations/nearby] Database error:', 'DATABASE_URL is not set');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+});

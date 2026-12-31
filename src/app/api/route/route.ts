@@ -149,56 +149,56 @@ export async function POST(request: NextRequest) {
   } = parsed.data;
   const routeCoordsAvailable = startLat != null && startLng != null && endLat != null && endLng != null;
 
-  // Resolve vehicle
-  let vehicle: {
-    brand: string;
-    model: string;
-    variant: string | null;
-    officialRangeKm: number;
-    batteryCapacityKwh: number;
-    chargingTimeDC_10to80_min: number | null;
-    dcMaxChargingPowerKw: number | null;
-  };
-
-  if (vehicleId) {
-    // Try database first, then fall back to hardcoded Vietnam models
-    const dbVehicle = await prisma.eVVehicle.findUnique({
-      where: { id: vehicleId },
-    });
-    const hardcodedVehicle = !dbVehicle
-      ? VIETNAM_MODELS.find((m) => m.id === vehicleId)
-      : null;
-    const resolved = dbVehicle ?? hardcodedVehicle;
-    if (!resolved) {
-      return NextResponse.json({ error: 'Vehicle not found' }, { status: 404 });
-    }
-    vehicle = {
-      brand: resolved.brand,
-      model: resolved.model,
-      variant: resolved.variant,
-      officialRangeKm: resolved.officialRangeKm,
-      batteryCapacityKwh: resolved.batteryCapacityKwh,
-      chargingTimeDC_10to80_min: resolved.chargingTimeDC_10to80_min,
-      dcMaxChargingPowerKw: resolved.dcMaxChargingPowerKw,
-    };
-  } else if (customVehicle) {
-    vehicle = {
-      brand: customVehicle.brand,
-      model: customVehicle.model,
-      variant: null,
-      officialRangeKm: customVehicle.officialRangeKm,
-      batteryCapacityKwh: customVehicle.batteryCapacityKwh,
-      chargingTimeDC_10to80_min: customVehicle.chargingTimeDC_10to80_min ?? null,
-      dcMaxChargingPowerKw: null,
-    };
-  } else {
-    return NextResponse.json(
-      { error: 'Either vehicleId or customVehicle must be provided' },
-      { status: 400 },
-    );
-  }
-
   try {
+    // Resolve vehicle
+    let vehicle: {
+      brand: string;
+      model: string;
+      variant: string | null;
+      officialRangeKm: number;
+      batteryCapacityKwh: number;
+      chargingTimeDC_10to80_min: number | null;
+      dcMaxChargingPowerKw: number | null;
+    };
+
+    if (vehicleId) {
+      // Try database first, then fall back to hardcoded Vietnam models
+      const dbVehicle = await prisma.eVVehicle.findUnique({
+        where: { id: vehicleId },
+      });
+      const hardcodedVehicle = !dbVehicle
+        ? VIETNAM_MODELS.find((m) => m.id === vehicleId)
+        : null;
+      const resolved = dbVehicle ?? hardcodedVehicle;
+      if (!resolved) {
+        return NextResponse.json({ error: 'Vehicle not found' }, { status: 404 });
+      }
+      vehicle = {
+        brand: resolved.brand,
+        model: resolved.model,
+        variant: resolved.variant,
+        officialRangeKm: resolved.officialRangeKm,
+        batteryCapacityKwh: resolved.batteryCapacityKwh,
+        chargingTimeDC_10to80_min: resolved.chargingTimeDC_10to80_min,
+        dcMaxChargingPowerKw: resolved.dcMaxChargingPowerKw,
+      };
+    } else if (customVehicle) {
+      vehicle = {
+        brand: customVehicle.brand,
+        model: customVehicle.model,
+        variant: null,
+        officialRangeKm: customVehicle.officialRangeKm,
+        batteryCapacityKwh: customVehicle.batteryCapacityKwh,
+        chargingTimeDC_10to80_min: customVehicle.chargingTimeDC_10to80_min ?? null,
+        dcMaxChargingPowerKw: null,
+      };
+    } else {
+      return NextResponse.json(
+        { error: 'Either vehicleId or customVehicle must be provided' },
+        { status: 400 },
+      );
+    }
+
     // Coordinate validation for Mapbox
     if (provider !== 'osrm') {
       if (startLat == null || startLng == null || endLat == null || endLng == null) {
